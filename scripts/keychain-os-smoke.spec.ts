@@ -6,7 +6,7 @@ import * as yaml from 'js-yaml'
 const path = new URL('../.github/workflows/keychain-os-smoke.yml', import.meta.url)
 
 describe('Keychain OS smoke workflow', () => {
-  it('preserves both store checks and excludes macOS on pull requests', () => {
+  it('runs both OS stores with Linux opt-in, native prerequisites, and disposable storage', () => {
     const text = readFileSync(path, 'utf8')
     const workflow = yaml.load(text) as {
       permissions: Record<string, string>
@@ -15,11 +15,7 @@ describe('Keychain OS smoke workflow', () => {
     expect(workflow.permissions).toEqual({ contents: 'read' })
     const job = workflow.jobs['real-os']
     if (job === undefined) throw new Error('real OS job missing')
-    expect(job.strategy.matrix).toEqual({
-      os: ['ubuntu-24.04', 'macos-15'],
-      event: ['${{ github.event_name }}'],
-      exclude: [{ os: 'macos-15', event: 'pull_request' }],
-    })
+    expect(job.strategy.matrix).toEqual({ os: ['ubuntu-24.04', 'macos-15'] })
     expect(job['timeout-minutes']).toBe(20)
     const linux = job.steps.find(step => step.name === 'Exercise isolated Linux Secret Service')?.run ?? ''
     const macos = job.steps.find(step => step.name === 'Exercise isolated macOS Keychain')?.run ?? ''
