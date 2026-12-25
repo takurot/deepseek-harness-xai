@@ -61,9 +61,9 @@ it('classifies the current workspace and shares only runtime patch bytes', () =>
   expect(() => { verifyRuntimePatches(project, plan) }).not.toThrow()
   for (const [spec, entry] of Object.entries({
     '@botiverse/oar@0.67.0': {},
-    '@earendil-works/pi-ai@1.5.2': {},
+    '@earendil-works/pi-ai@1.11.0': {},
     '@earendil-works/pi-ai@1.4.0': { version: '1.3.0' },
-    '@earendil-works/pi-ai@1.3.0': { version: '1.5.2' },
+    '@earendil-works/pi-ai@1.3.0': { version: '1.11.0' },
   })) {
     writeLock({ [spec]: entry })
     expect(() => { verifyRuntimePatches(project, plan) })

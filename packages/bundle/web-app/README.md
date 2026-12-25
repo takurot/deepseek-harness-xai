@@ -92,6 +92,8 @@ When you launch `dsh --profile web` over SSH, the URL line still prints but the 
 
 Each browser session selects a shipped preset (`standard` by default). The Agent presets settings page changes the default and edits preset child plugins; saves persist in `$DSH_HOME/profiles/web/cordis.patch.yml`. Standard and Creator enable the plugin-management tool only when the Host provides an editable profile.
 
+The Standard preset for Web and Desktop tells the model to inspect project evidence before asking and to proceed with evidence-backed, reversible choices within the request. It tells the model to finish independent work within its current permissions before grouping questions that require the user's judgment. The [approval policy](../../interaction/user-approval/README.md) and active Plan Mode rules govern operations that require permission or plan approval.
+
 -----
 
 <a id="understand-the-implementation"></a>

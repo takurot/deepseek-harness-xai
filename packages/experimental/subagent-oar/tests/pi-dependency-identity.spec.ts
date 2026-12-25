@@ -24,19 +24,19 @@ it('resolves the qualified Pi pair from both the provider and source OAR, with f
   expect(manifest('@earendil-works/pi-coding-agent', oar)).toEqual(agent)
   expect(manifest('@earendil-works/pi-ai', oar)).toEqual(ai)
   expect(manifest('@earendil-works/pi-ai', agent)).toEqual(ai)
-  expect(version(agent)).toBe('1.5.2')
-  expect(version(ai)).toBe('1.5.2')
-  expect(version(manifest('minimatch', agent))).toBe('11.0.3')
+  expect(version(agent)).toBe('1.11.0')
+  expect(version(ai)).toBe('1.11.0')
+  expect(version(manifest('minimatch', agent))).toBe('11.0.13')
 })
 
 it('ships the qualified embedded matcher in the Pi CLI and RPC bundle', () => {
   const agent = manifest('@earendil-works/pi-coding-agent')
-  const chunk = 'chunks/chunk-VEJDBY3O.js'
+  const chunk = 'chunks/chunk-MQWENWES.js'
   for (const entry of ['cli-runtime.js', 'rpc-entry.js']) {
     expect(readFileSync(new URL(`dist/bundle/${entry}`, agent), 'utf8')).toContain(`./${chunk}`)
   }
   const contents = readFileSync(new URL(`dist/bundle/${chunk}`, agent))
-  // Hash the distributed chunk reviewed against minimatch 11.0.3, not the external package.
+  // Hash the distributed chunk reviewed against minimatch 11.0.13, not the external package.
   expect(createHash('sha256').update(contents).digest('hex'))
-    .toBe('effbbd5d6247983dc11c7ae5796eb24bda88f9ebf78c707d3f92ca73cbb8b51e')
+    .toBe('95e8cbd2e2e44e9544f671331e5e98f44a6b62520bdaf419366a0061808be1ab')
 })

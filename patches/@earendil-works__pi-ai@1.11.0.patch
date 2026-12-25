@@ -1,8 +1,7 @@
 diff --git a/dist/api/openai-completions.js b/dist/api/openai-completions.js
-index c1b6038..2967450 100644
 --- a/dist/api/openai-completions.js
 +++ b/dist/api/openai-completions.js
-@@ -435,6 +435,10 @@ export const stream = (model, context, options) => {
+@@ -388,6 +388,10 @@
                              if (!block.name && name) {
                                  block.name = name;
                              }
@@ -13,17 +12,17 @@ index c1b6038..2967450 100644
                              let delta = "";
                              const input = state.input;
                              if (toolCall.function?.arguments && input.kind === "json") {
-@@ -1024,6 +1028,9 @@ export function convertMessages(model, context, compat, options) {
+@@ -967,6 +971,9 @@
                              },
                          };
                      }
-+                    const geminiThoughtSignature = tc.thoughtSignature && !parseLegacyEncryptedReasoningDetail(tc.thoughtSignature)
++                    const geminiThoughtSignature = tc.thoughtSignature && !decodeLegacyToolCallReasoningDetail(tc.thoughtSignature)
 +                        ? tc.thoughtSignature
 +                        : undefined;
                      return {
                          id: tc.id,
                          type: "function",
-@@ -1031,6 +1038,7 @@ export function convertMessages(model, context, compat, options) {
+@@ -974,6 +981,7 @@
                              name: tc.name,
                              arguments: JSON.stringify(tc.arguments),
                          },
