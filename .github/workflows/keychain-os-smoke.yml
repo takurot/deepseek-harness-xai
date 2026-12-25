@@ -31,7 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        # Restore the arm64 macOS runner on pull requests when hosted capacity returns (issue #133).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-15"]') }}
     env:
       DSH_TELEMETRY_DISABLED: '1'
       NODE_OPTIONS: --max-old-space-size=4096
