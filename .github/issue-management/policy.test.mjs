@@ -210,7 +210,7 @@ test('keeps the pull request template aligned with the dsh-pr-description skill'
   const source = readFileSync(new URL('../pull_request_template.md', import.meta.url), 'utf8')
   const skillPath = '.agents/skills/dsh-pr-description/SKILL.md'
   const skill = readFileSync(new URL(`../../${skillPath}`, import.meta.url), 'utf8')
-  assert.ok(source.startsWith(`<!-- 本 PR 正文按 ${skillPath} 填写。 -->\n`), 'the template points to the skill')
+  assert.ok(source.startsWith(`<!-- Follow ${skillPath} when writing this description. -->\n`), 'the template points to the skill')
   assert.deepEqual(source.match(/^## .+$/gm), [
     '## Motivation',
     '## Changes',
@@ -218,6 +218,7 @@ test('keeps the pull request template aligned with the dsh-pr-description skill'
     '## AI Usage',
   ])
   assert.doesNotMatch(source, /^### /m)
+  assert.doesNotMatch(source, /\p{Script=Han}/u, 'the default template uses English labels')
   assert.match(source, /^## Motivation\n\n<!-- [^\n]*Fixes #N[^\n]* -->$/m, 'the template prompts for an Issue reference')
   assert.match(source, /- <!-- [^\n]+ -->\n\n  <details>\n  <summary>Proof<\/summary>/)
   assert.equal(source.match(/<details>/g)?.length, 1)
@@ -226,14 +227,11 @@ test('keeps the pull request template aligned with the dsh-pr-description skill'
   const stagesSection = skill.match(/^### Stages and criteria\n([\s\S]*?)(?=^### )/m)?.[1]
   assert.ok(stagesSection, 'the skill has a Stages and criteria section')
   const skillStages = [...stagesSection.matchAll(/^\*\*(.+?)\*\*:/gm)].map(([, stage]) => stage)
-  assert.ok(skillStages.length > 0, 'the skill lists stages')
-  for (const stage of skillStages) {
-    assert.match(stage, /^[a-z]+ [\u4e00-\u9fff]+$/, `stage name pairs one English word with a Chinese name: ${stage}`)
-  }
-  const reviewStage = 'review 评审处理'
-  assert.equal(skillStages.at(-1), reviewStage, 'review is the last stage')
+  assert.deepEqual(skillStages, ['breakdown', 'design', 'testing', 'implementation', 'review'])
 
   const skillProse = skill.replace(/```[\s\S]*?```/g, '')
+  assert.match(skillProse, /Default to English when creating or updating a PR description\./)
+  assert.match(skillProse, /Honor an explicit language request from the author\./)
   assert.match(skillProse, /^## AI Usage$/m, 'the skill names the section AI Usage')
   assert.match(skillProse, /^### Section format$/m, 'the skill has a Section format section')
   assert.ok(skill.includes('| Level | Meaning | AI involvement |'), 'the skill defines AI involvement')
@@ -261,6 +259,7 @@ test('keeps the pull request template aligned with the dsh-pr-description skill'
   assert.ok(sectionFormat, 'the skill shows the section format')
   const example = skill.match(/^### Example\n[\s\S]*?```markdown\n([\s\S]*?)```/m)?.[1]
   assert.ok(example, 'the skill has an example')
+  const usageHeader = '| Stage | Level | AI involvement | Decision record |'
   for (const [label, markdown] of [
     ['section format', sectionFormat],
     ['example', example],
@@ -268,14 +267,15 @@ test('keeps the pull request template aligned with the dsh-pr-description skill'
     assert.match(markdown, /^## AI Usage$/m, `the ${label} uses the AI Usage heading`)
     assert.match(markdown, /^<!-- ai-declaration:start -->$/m, `the ${label} starts the declaration block`)
     assert.match(markdown, /^<!-- ai-declaration:end -->$/m, `the ${label} ends the declaration block`)
-    assert.ok(markdown.includes('| 阶段 | 级别 | AI 参与度 | 决策记录 |'), `the ${label} shows the stage table header`)
+    assert.ok(markdown.includes(usageHeader), `the ${label} shows the stage table header`)
+    assert.doesNotMatch(markdown, /\p{Script=Han}/u, `the default ${label} uses English labels`)
     assert.ok(markdown.includes(versionLink), `the ${label} uses the pinned specification version`)
   }
-  const exampleRows = [...example.matchAll(/^\| .+? \| ([a-z]+) [^|]+ \| (\d+)% \| .+$/gm)]
-  assert.ok(exampleRows.length > 0, 'the example has stage rows')
+  const exampleRows = [...example.matchAll(/^\| ([a-z]+) \| ([a-z]+) \| (\d+)% \| .+$/gm)]
+  assert.deepEqual(exampleRows.map(([, stage]) => stage), skillStages, 'the example uses the stage order')
   const levelOrder = ['hint', 'assist', 'pair', 'copilot', 'auto']
   const highestExampleLevel = exampleRows
-    .map(([, level]) => level)
+    .map(([, , level]) => level)
     .reduce((highest, level) => (levelOrder.indexOf(level) > levelOrder.indexOf(highest) ? level : highest))
   assert.ok(example.includes(`AI-DECLARATION: ${highestExampleLevel}`), 'the example badge shows the highest level')
 
@@ -285,29 +285,29 @@ test('keeps the pull request template aligned with the dsh-pr-description skill'
   assert.equal(source.match(/<!-- ai-declaration:end -->/g)?.length, 1)
   assert.ok(
     declarationBlock.includes(
-      '[![AI-DECLARATION: 待填级别](https://img.shields.io/badge/䷼%20AI--DECLARATION-待填级别-e5e7eb?labelColor=e5e7eb)](https://ai-declaration.md)',
+      '[![AI-DECLARATION: LEVEL](https://img.shields.io/badge/䷼%20AI--DECLARATION-LEVEL-e5e7eb?labelColor=e5e7eb)](https://ai-declaration.md)',
     ),
     'the block has the placeholder badge link',
   )
   assert.ok(
-    declarationBlock.includes(`**AI declaration** (${versionLink}): \`待填级别\``),
+    declarationBlock.includes(`**AI declaration** (${versionLink}): \`LEVEL\``),
     'the block pins the declaration',
   )
 
   const usageSection = source.slice(source.indexOf('## AI Usage'))
   assert.ok(usageSection.includes('<!-- ai-declaration:start -->'), 'the AI declaration block is in AI Usage')
-  assert.ok(usageSection.includes('| 阶段 | 级别 | AI 参与度 | 决策记录 |'), 'the stage table is in AI Usage')
+  assert.ok(usageSection.includes(usageHeader), 'the stage table is in AI Usage')
   assert.ok(source.includes('|:--|:--|--:|:--|'), 'the template right-aligns AI involvement')
   assert.deepEqual(
-    [...source.matchAll(/^\| (.+?) \| (?:待填级别|n\/a 暂不适用) \| (?:\?%|—) \| .+$/gm)].map(([, stage]) => stage),
+    [...source.matchAll(/^\| (.+?) \| (?:LEVEL|n\/a) \| (?:\?%|—) \| .+$/gm)].map(([, stage]) => stage),
     skillStages,
     'the template has one row per skill stage, in skill order',
   )
   for (const stage of skillStages.slice(0, -1)) {
-    assert.ok(source.includes(`| ${stage} | 待填级别 | ?% | 待填说明 |`), `${stage} has a placeholder row`)
+    assert.ok(source.includes(`| ${stage} | LEVEL | ?% | Decision summary |`), `${stage} has a placeholder row`)
   }
   assert.ok(
-    source.includes(`| ${reviewStage} | n/a 暂不适用 | — | 尚无已处理的评审意见。 |`),
+    source.includes('| review | n/a | — | No review comments handled yet. |'),
     'the review row starts as n/a, as the skill requires at PR creation',
   )
   for (const [label, text] of [

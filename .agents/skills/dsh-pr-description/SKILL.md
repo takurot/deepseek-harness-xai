@@ -18,7 +18,7 @@ This skill defines what a deepseek-harness PR description contains, how to write
 
 The description uses four second-level headings, in this order: `## Motivation`, `## Changes`, `## Testing`, and `## AI Usage`.
 
-Write fixed section headings and labels, such as **Interface changes**, **Behavior changes**, **Test design**, and **Test entries**, in English. Write table headers and the rest of the description in the PR description's language, Chinese unless a human asked for another language.
+Default to English when creating or updating a PR description. Honor an explicit language request from the author. Keep fixed section headings, labels such as **Interface changes**, **Behavior changes**, **Test design**, and **Test entries**, and the AI Usage stage and level identifiers in English. Write the remaining prose and table headers in the chosen language.
 
 ### Motivation
 
@@ -69,55 +69,55 @@ This section records how much the AI took part in each stage of the PR, and who 
 
 ### Levels
 
-Levels are ordered from least to most AI involvement; each level pairs an English name with a Chinese name. AI involvement is how much the AI participated in the decisions and work of that stage, recorded as a multiple of 5% within the chosen level's range. It is not a measure of code volume, time, or tokens.
+Levels are ordered from least to most AI involvement. AI involvement is how much the AI participated in the decisions and work of that stage, recorded as a multiple of 5% within the chosen level's range. It is not a measure of code volume, time, or tokens.
 
 | Level | Meaning | AI involvement |
 |---|---|---|
-| hint 人工独立 | A human does the work; AI takes no part or only offers passive suggestions that the human accepts or rejects | 0–10% |
-| assist 人工主导 | A human supplies the main content or every key decision; AI completes part of the work | 15–25% |
-| pair 人工引导 | A human gives the key direction or constraints and revises the AI's output several times; the human understands the internals | 30–50% |
-| copilot 人工把关 | AI completes the whole task; a human reviews, selects, or rejects, and decides or clarifies key points without supplying substantive content | 55–85% |
-| auto 模型自主 | AI completes the task autonomously; a human only sets the goal or accepts the output | 90–100% |
-| n/a 暂不适用 | The stage does not exist or has not happened yet | — |
+| hint | A human does the work; AI takes no part or only offers passive suggestions that the human accepts or rejects | 0–10% |
+| assist | A human supplies the main content or every key decision; AI completes part of the work | 15–25% |
+| pair | A human gives the key direction or constraints and revises the AI's output several times; the human understands the internals | 30–50% |
+| copilot | AI completes the whole task; a human reviews, selects, or rejects, and decides or clarifies key points without supplying substantive content | 55–85% |
+| auto | AI completes the task autonomously; a human only sets the goal or accepts the output | 90–100% |
+| n/a | The stage does not exist or has not happened yet | — |
 
 ### Stages and criteria
 
-Stages appear in a fixed order; each stage pairs an English name with a Chinese name. The criteria below cover assist through auto; judge hint by its meaning in the level table.
+Use the stages in the order shown below. The criteria below cover assist through auto; judge hint by its meaning in the level table.
 
-**breakdown 问题拆解**: after the problem appears, whether a human takes part in breaking it down, or the Agent acts on it directly. Confirming that a problem should be fixed belongs to this stage, not to design.
+**breakdown**: after the problem appears, whether a human takes part in breaking it down, or the Agent acts on it directly. Confirming that a problem should be fixed belongs to this stage, not to design.
 
-- auto 模型自主: the Agent acts on the problem directly.
-- copilot 人工把关: the Agent identifies the subproblems, root cause, and scope; a human only confirms them or removes items from the Agent's list.
-- pair 人工引导: a human contributes one or two key facts, such as a suspected direction, a key subproblem, a trigger condition, or a scope limit, or requires tracing the root cause; the Agent identifies the rest.
-- assist 人工主导: a human supplies the list of problems or subproblems that make up the PR's scope, or the root-cause judgment, and sets the scope; the Agent traces the root causes or works from that list.
+- auto: the Agent acts on the problem directly.
+- copilot: the Agent identifies the subproblems, root cause, and scope; a human only confirms them or removes items from the Agent's list.
+- pair: a human contributes one or two key facts, such as a suspected direction, a key subproblem, a trigger condition, or a scope limit, or requires tracing the root cause; the Agent identifies the rest.
+- assist: a human supplies the list of problems or subproblems that make up the PR's scope, or the root-cause judgment, and sets the scope; the Agent traces the root causes or works from that list.
 
-**design 方案设计**: who supplies the logical design, and how many trade-offs and detailed changes the human makes. Grade by who supplied the design structure that was adopted, not by who proposed candidates first: when the Agent proposed candidates and the human then supplied the adopted structure, the stage is assist. Design structure means the module split, data flow, key interfaces, or state transitions; for documentation, the directory, page split, and responsibility layering. Constraints stated as observable outcomes are constraints, not structure. A structure that the human reached through successive corrections counts as supplied by the human.
+**design**: who supplies the logical design, and how many trade-offs and detailed changes the human makes. Grade by who supplied the design structure that was adopted, not by who proposed candidates first: when the Agent proposed candidates and the human then supplied the adopted structure, the stage is assist. Design structure means the module split, data flow, key interfaces, or state transitions; for documentation, the directory, page split, and responsibility layering. Constraints stated as observable outcomes are constraints, not structure. A structure that the human reached through successive corrections counts as supplied by the human.
 
-- auto 模型自主: a human adopts the Agent's design as proposed, or only confirms an option the Agent recommends.
-- copilot 人工把关: a human chooses among the Agent's designs, or rejects parts of one.
-- pair 人工引导: the Agent proposes the design structure; a human gives key constraints, names, or several revisions.
-- assist 人工主导: a human supplies the design structure (module split, data flow, or key interfaces); the Agent fills in the mechanism or writes it up.
+- auto: a human adopts the Agent's design as proposed, or only confirms an option the Agent recommends.
+- copilot: a human chooses among the Agent's designs, or rejects parts of one.
+- pair: the Agent proposes the design structure; a human gives key constraints, names, or several revisions.
+- assist: a human supplies the design structure (module split, data flow, or key interfaces); the Agent fills in the mechanism or writes it up.
 
-**testing 验收测试**: who sets the acceptance goals, test cases, and test matrix, and who checks the results. For documentation-only changes, the acceptance goals are content requirements. Instructions that only order the work, such as writing tests before the fix, do not count.
+**testing**: who sets the acceptance goals, test cases, and test matrix, and who checks the results. For documentation-only changes, the acceptance goals are content requirements. Instructions that only order the work, such as writing tests before the fix, do not count.
 
-- auto 模型自主: the Agent sets the goals and cases; a human at most approves publishing or confirms a scope the Agent recommends.
-- copilot 人工把关: a human reviews or comments on the cases, the test matrix, or the results the Agent reports.
-- pair 人工引导: a human sets quantified targets or required scenarios, such as a trigger condition or a before-and-after contrast that must be covered, or, for documentation-only changes, content requirements; the Agent designs the concrete cases.
-- assist 人工主导: a human defines the test matrix, its dimensions or rows, and runs or tries the result to check it; the Agent may fill in the values and cases.
+- auto: the Agent sets the goals and cases; a human at most approves publishing or confirms a scope the Agent recommends.
+- copilot: a human reviews or comments on the cases, the test matrix, or the results the Agent reports.
+- pair: a human sets quantified targets or required scenarios, such as a trigger condition or a before-and-after contrast that must be covered, or, for documentation-only changes, content requirements; the Agent designs the concrete cases.
+- assist: a human defines the test matrix, its dimensions or rows, and runs or tries the result to check it; the Agent may fill in the values and cases.
 
-**implementation 技术实现**: human intervention in the changed content, including production code, documentation (READMEs, JSDoc, Agent Notes, comments), CI, and release scripts.
+**implementation**: human intervention in the changed content, including production code, documentation (READMEs, JSDoc, Agent Notes, comments), CI, and release scripts.
 
-- auto 模型自主: the Agent writes every change, and the records show no human diff review.
-- copilot 人工把关: a human reviews the diff, including staging it piece by piece, and accepts it or makes a few comments that do not require redoing work.
-- pair 人工引导: a human requires reverting or redoing any part of the work, or specifies a refactoring or an implementation approach.
-- assist 人工主导: a human writes the key parts in the diff; the Agent completes the rest. Dictating content for the Agent to write is not writing it.
+- auto: the Agent writes every change, and the records show no human diff review.
+- copilot: a human reviews the diff, including staging it piece by piece, and accepts it or makes a few comments that do not require redoing work.
+- pair: a human requires reverting or redoing any part of the work, or specifies a refactoring or an implementation approach.
+- assist: a human writes the key parts in the diff; the Agent completes the rest. Dictating content for the Agent to write is not writing it.
 
-**review 评审处理**: who decides whether each handled review comment is fixed or declined. Comments from bots and from people both count; grade by who decided, not by who posted the reply. When no review comment has been handled, the row stays n/a, even if comments exist or arrived after merge.
+**review**: who decides whether each handled review comment is fixed or declined. Comments from bots and from people both count; grade by who decided, not by who posted the reply. When no review comment has been handled, the row stays n/a, even if comments exist or arrived after merge.
 
-- auto 模型自主: the Agent decides on and replies to every comment.
-- copilot 人工把关: a human gives only a blanket authorization or category-level instructions, or responds to only a few items on a handling list the Agent prepared and leaves the rest to the Agent.
-- pair 人工引导: a human responds to every item other than wording, in the threads or on the Agent's list, deciding to fix, decline, or defer, even with a short acceptance; merged duplicate comments count as one item, and wording comments may be handled by category; the Agent carries out the decisions and replies.
-- assist 人工主导: a human posts replies to reviewers directly, or leads the discussion of disputed items; deciding while the Agent posts the replies is pair.
+- auto: the Agent decides on and replies to every comment.
+- copilot: a human gives only a blanket authorization or category-level instructions, or responds to only a few items on a handling list the Agent prepared and leaves the rest to the Agent.
+- pair: a human responds to every item other than wording, in the threads or on the Agent's list, deciding to fix, decline, or defer, even with a short acceptance; merged duplicate comments count as one item, and wording comments may be handled by category; the Agent carries out the decisions and replies.
+- assist: a human posts replies to reviewers directly, or leads the discussion of disputed items; deciding while the Agent posts the replies is pair.
 
 ### Grading rules
 
@@ -135,11 +135,11 @@ The AI-DECLARATION block pins specification version 0.1.2. Use the badge URL for
 
 | Level | Badge URL |
 |---|---|
-| hint 人工独立 | `https://img.shields.io/badge/䷼%20AI--DECLARATION-hint-ecfccb?labelColor=ecfccb` |
-| assist 人工主导 | `https://img.shields.io/badge/䷼%20AI--DECLARATION-assist-fef9c3?labelColor=fef9c3` |
-| pair 人工引导 | `https://img.shields.io/badge/䷼%20AI--DECLARATION-pair-ffedd5?labelColor=ffedd5` |
-| copilot 人工把关 | `https://img.shields.io/badge/䷼%20AI--DECLARATION-copilot-fee2e2?labelColor=fee2e2` |
-| auto 模型自主 | `https://img.shields.io/badge/䷼%20AI--DECLARATION-auto-ede9fe?labelColor=ede9fe` |
+| hint | `https://img.shields.io/badge/䷼%20AI--DECLARATION-hint-ecfccb?labelColor=ecfccb` |
+| assist | `https://img.shields.io/badge/䷼%20AI--DECLARATION-assist-fef9c3?labelColor=fef9c3` |
+| pair | `https://img.shields.io/badge/䷼%20AI--DECLARATION-pair-ffedd5?labelColor=ffedd5` |
+| copilot | `https://img.shields.io/badge/䷼%20AI--DECLARATION-copilot-fee2e2?labelColor=fee2e2` |
+| auto | `https://img.shields.io/badge/䷼%20AI--DECLARATION-auto-ede9fe?labelColor=ede9fe` |
 
 When the upstream specification changes, update every version reference in this skill and the PR template.
 
@@ -156,20 +156,20 @@ The section starts with the AI-DECLARATION block, followed by one table row per 
 **AI declaration** ([v0.1.2](https://ai-declaration.md/en/0.1.2)): `<highest level>`
 <!-- ai-declaration:end -->
 
-| 阶段 | 级别 | AI 参与度 | 决策记录 |
+| Stage | Level | AI involvement | Decision record |
 |:--|:--|--:|:--|
-| <stage English name> <stage Chinese name> | <level English name> <level Chinese name> | <AI involvement> | <description> |
+| <stage> | <level> | <AI involvement> | <description> |
 ```
 
-- The badge level is the level with the most AI involvement among the stage rows; ignore rows with n/a 暂不适用. This follows the [specification's rule](https://ai-declaration.md) that the global level is the highest declared level.
+- The badge level is the level with the most AI involvement among the stage rows; ignore rows with n/a. This follows the [specification's rule](https://ai-declaration.md) that the global level is the highest declared level.
 - Keep the `ai-declaration` markers so an existing declaration can be replaced in place without duplicating it.
-- Write the description in the PR description's language, in one or two sentences of at most 80 Chinese characters or 40 English words. State who made which decisions: name one or two representative decisions, and give only a count for the rest.
+- Write the decision record in the PR description's language in one or two sentences. Use at most 40 words in English or 80 characters in Chinese. State who made which decisions: name one or two representative decisions, and give only a count for the rest.
 - State the description as settled fact, without hedges such as "not seen in the session" or "pending author confirmation".
 - Refer to people as the author or a reviewer, never by username. Leave out judgments, session times, session ids, direct quotes, and the running or handling of checks and CI (local skips, hooks, reruns, unrelated failures).
 
 ### Update timing
 
-- When you create the PR, the review row reads `| review 评审处理 | n/a 暂不适用 | — | ` followed by a statement, in the description's language, that no review comments have been handled yet.
+- When you create the PR, use `| review | n/a | — | No review comments handled yet. |`. Translate the last cell when the author requests another language.
 - When the description is updated after the PR exists, rewrite the affected rows so that they cover all work so far, including earlier stages whose decisions or human share the later work changed; do not append a history of changes.
 - When a stage's level changes, update its row; when the highest level changes, update the badge URL and the declaration line with it.
 - The review row records only handled review comments; it omits approvals, merge timing, and unhandled comments.
@@ -177,7 +177,7 @@ The section starts with the AI-DECLARATION block, followed by one table row per 
 
 ### Example
 
-Filled in from the session and review records of #6013:
+This English example shows AI Usage after a review round for #6013.
 
 ```markdown
 ## AI Usage
@@ -188,13 +188,13 @@ Filled in from the session and review records of #6013:
 **AI declaration** ([v0.1.2](https://ai-declaration.md/en/0.1.2)): `pair`
 <!-- ai-declaration:end -->
 
-| 阶段 | 级别 | AI 参与度 | 决策记录 |
+| Stage | Level | AI involvement | Decision record |
 |:--|:--|--:|:--|
-| breakdown 问题拆解 | pair 人工引导 | 40% | The author identified two process-specific values that do not belong in the system prompt and pointed to the custom model route; the Agent traced the root cause. |
-| design 方案设计 | assist 人工主导 | 20% | The author supplied the design structure: runtime context, frozen legacy sections for old sessions, and a separate package; the Agent filled in the projection matching. |
-| testing 验收测试 | pair 人工引导 | 40% | The author required two scenarios: restoring an old session after upgrade, and changing ports after upgrade; the Agent wrote the cases and snapshots. |
-| implementation 技术实现 | pair 人工引导 | 35% | The Agent wrote the code and the Agent Note; the author required one revert and specified 3 approaches, such as getOrigin() instead of an origin property. |
-| review 评审处理 | pair 人工引导 | 40% | The author decided each bot comment, such as no upgrade guide and keeping a devDependency; the Agent fixed and replied. |
+| breakdown | pair | 40% | The author identified two process-specific values that do not belong in the system prompt and pointed to the custom model route; the Agent traced the root cause. |
+| design | assist | 20% | The author supplied the design structure: runtime context, frozen legacy sections for old sessions, and a separate package; the Agent filled in the projection matching. |
+| testing | pair | 40% | The author required two scenarios: restoring an old session after upgrade, and changing ports after upgrade; the Agent wrote the cases and snapshots. |
+| implementation | pair | 35% | The Agent wrote the code and the Agent Note; the author required one revert and specified 3 approaches, such as getOrigin() instead of an origin property. |
+| review | pair | 40% | The author decided each bot comment, such as no upgrade guide and keeping a devDependency; the Agent fixed and replied. |
 ```
 
 ## Creating and updating the description
