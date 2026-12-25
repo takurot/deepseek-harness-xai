@@ -477,6 +477,9 @@ describe('dsh web keyless CLI smoke', () => {
         .find(block => block.type === 'text' && block.text?.includes('web-workspace-context-probe'))
       const expectedWebSection = readFileSync(WEB_SURFACE_PROMPT, 'utf8').trimEnd()
       expect(captured.system).toContain(expectedWebSection)
+      expect(captured.system).toContain('Inspect the available project evidence before asking the user.')
+      expect(captured.system).toContain('When the active mode and the request allow implementation,')
+      expect(captured.system).toContain('Use the existing approval flow for operations that require permission.')
       expect(captured.system).not.toContain(new URL(baseUrl).origin)
       expect(captured.messages?.filter(message => message.role === 'user')
         .flatMap(message => message.content ?? [])
@@ -504,6 +507,7 @@ describe('dsh web keyless CLI smoke', () => {
             "web_search",
           ]
         `)
+      expect(captured.tools?.some(tool => tool.name === 'ask_user_question')).toBe(true)
     } finally {
       const closed = child.exitCode === null
         ? new Promise<void>((resolveClose) => { child.once('close', () => { resolveClose() }) })
