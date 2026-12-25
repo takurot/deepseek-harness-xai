@@ -92,6 +92,8 @@ dsh --profile web --no-open --host "$(hostname -i | awk '{print $1}')" --public-
 
 每个浏览器会话选择一个随发行版交付的 preset（默认 `standard`）。Agent 预设设置页可更改默认项并编辑预设的子插件；保存结果持久化到 `$DSH_HOME/profiles/web/cordis.patch.yml`。只有 Host 提供可编辑的 profile 时，标准模式和 Creator 才会启用插件管理工具。
 
+Web 和桌面的标准预设要求模型先检查项目证据再提问，并在请求范围内根据证据自行作出可逆选择。模型先在当前权限内完成独立工作，再集中提出需要用户判断的问题。需要权限或计划审批的操作遵循[审批策略](../../interaction/user-approval/README.zh.md)和当前的计划模式规则。
+
 -----
 
 <a id="understand-the-implementation"></a>
