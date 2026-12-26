@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/client-ui-review-comments/README.md
+/:
+  en: b2a7d1f3b32acd0d
+  zh: 0b19b7964fb610bf
+/deepseek-ai-dsh-experimental-client-ui-review-comments:
+  en: 9f5b6b8b02039b4e
+  zh: 7ca0e64944ebb57e
+/deepseek-ai-dsh-experimental-client-ui-review-comments/summary:
+  en: 431bc794db99d962
+  zh: 213a5addb6faf5f8
+/deepseek-ai-dsh-experimental-client-ui-review-comments/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 312f7baa61614e8f
+/deepseek-ai-dsh-experimental-client-ui-review-comments/use-this-package:
+  en: ac3b32f7c94acba6
+  zh: b8bd392ed7100a42
+/deepseek-ai-dsh-experimental-client-ui-review-comments/use-this-package/minimal-configuration:
+  en: 6597e53d5328145a
+  zh: fa576c09da48b337
+/deepseek-ai-dsh-experimental-client-ui-review-comments/understand-the-implementation:
+  en: cc49902657ec0244
+  zh: a962ad487eb86feb
+/deepseek-ai-dsh-experimental-client-ui-review-comments/further-exploration:
+  en: 05b10ecec38035ee
+  zh: 58dc0ced30fd2849
+/deepseek-ai-dsh-experimental-client-ui-review-comments/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-experimental-client-ui-review-comments/model-experience/review-comment-prompt:
+  en: 1b0d14835e2d857b
+  zh: 89224e6f73270c6f
+/deepseek-ai-dsh-experimental-client-ui-review-comments/model-experience/review-comment-prompt/what-the-model-sees:
+  en: a7bd5e9b383f9b77
+  zh: e9bc682e85a52508
+/deepseek-ai-dsh-experimental-client-ui-review-comments/model-experience/review-comment-prompt/token-effect:
+  en: c00bbcd6dff6a07c
+  zh: f69308ee68b3f0ea
+/deepseek-ai-dsh-experimental-client-ui-review-comments/model-experience/review-comment-prompt/kv-cache-effect:
+  en: d9700ced862a0b28
+  zh: 73856d4538172e7b
+/deepseek-ai-dsh-experimental-client-ui-review-comments/known-limitations-and-deferred-work:
+  en: 1fac1213cd60ac31
+  zh: 7d9865a993df5ca6
+/deepseek-ai-dsh-experimental-client-ui-review-comments/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 6df6019931844fb2

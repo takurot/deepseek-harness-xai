@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
  * surface; the owning view renders an empty list and inert prose at zero cost.
  */
 import './file-actions.ts'
+import './review-actions.ts'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-connection/client'
@@ -87,12 +88,23 @@ export function apply(ctx: ClientContext): void {
   ))
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.sidebarRightTabs.register(changesReviewDefinition(t)), 'ui-deliverables: changes-review type')
+  const reviewLineActions = {
+    getSnapshot: () => ctx.slots.entries('deliverables.review.line.action').length > 0,
+    subscribe: (listener: () => void) => ctx.slots.subscribe('deliverables.review.line.action', listener),
+  }
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     {
       name: 'sidebar.right.pane.tab', key: CHANGES_REVIEW_ID, locale: NS, store: createReviewStore(),
-      children: { 'deliverables.review.file.actions': { kind: 'list', scope: 'session' } },
+      children: {
+        'deliverables.review.file.actions': { kind: 'list', scope: 'session' },
+        'deliverables.review.line.action': { kind: 'list', scope: 'session' },
+        'deliverables.review.actions': { kind: 'list', scope: 'session' },
+      },
       inject: (): ReviewInjected => ({
-        hooks: { changesSummary: summaries.state, changesDiff: diffs.state, presentedOpen: opener.state, presentedHost: opener.host },
+        hooks: {
+          changesSummary: summaries.state, changesDiff: diffs.state,
+          presentedOpen: opener.state, presentedHost: opener.host, reviewLineActions,
+        },
         loadChangesSummary: (sessionId, seq) => summaries.load(sessionId, seq),
         loadChangesDiff: (sessionId, seq, index) => diffs.load(sessionId, seq, index),
         reloadPresentedHost: () => opener.loadHost(),
