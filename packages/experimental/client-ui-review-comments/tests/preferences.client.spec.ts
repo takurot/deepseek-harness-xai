@@ -15,12 +15,12 @@ it('persists one validated set of preferences and restores it on reload', () => 
 })
 
 it.each(['bad JSON', 'null', '[]', '{"version":2}', '{"version":1,"includeHunkContext":true,"maxCommentsPerBatch":0}'])('recovers invalid saved preferences: %s', (raw) => {
-  const write = vi.fn()
+  const write = vi.fn<(next: string) => void>()
   const preferences = createPreferences({ read: () => raw, write })
   expect(preferences.state.getSnapshot()).toEqual({
     value: { includeHunkContext: true, maxCommentsPerBatch: 50 }, recovered: true, unsaved: false,
   })
-  expect(JSON.parse(write.mock.calls[0]?.[0])).toEqual({ version: 1, includeHunkContext: true, maxCommentsPerBatch: 50 })
+  expect(write).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ version: 1, includeHunkContext: true, maxCommentsPerBatch: 50 }))
 })
 
 it('makes read and write failures visible without rolling back usable edits', () => {

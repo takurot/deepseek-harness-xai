@@ -23,9 +23,10 @@ describe('review prompt', () => {
         '    Fix the spelling.',
       ].join('\n'),
     })
-    expect(formatBatch([comment], { includeHunkContext: true, maxCommentsPerBatch: 1 })).toMatchObject({
-      kind: 'ready', text: expect.stringContaining('    @@ -1,5 +1,5 @@\n    2: if (ready) {'),
-    })
+    const result = formatBatch([comment], { includeHunkContext: true, maxCommentsPerBatch: 1 })
+    expect(result.kind).toBe('ready')
+    if (result.kind !== 'ready') throw new Error('comment did not fit')
+    expect(result.text).toContain('    @@ -1,5 +1,5 @@\n    2: if (ready) {')
   })
 
   it('rejects an oversized or empty batch without dropping any comments', () => {

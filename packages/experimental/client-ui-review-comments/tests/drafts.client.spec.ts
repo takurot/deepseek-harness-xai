@@ -109,7 +109,7 @@ it('applies compatible edits only by explicit request after a write failure and 
   expect(io.get(key)).toBe(before)
   controls.applyLocal()
   expect(state.getSnapshot()).toMatchObject({ guards: { 8: { token } }, status: 'ready', hasLocal: false })
-  expect(JSON.parse(io.get(key)!).drafts[0].revision).toBe('later')
+  expect(JSON.parse(io.get(key)!)).toMatchObject({ drafts: [{ revision: 'later' }] })
   expect(controls.settle(8, token)).toBe(true)
   expect(state.getSnapshot().drafts).toHaveLength(1)
 })

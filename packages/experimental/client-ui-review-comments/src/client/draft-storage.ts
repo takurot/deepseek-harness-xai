@@ -19,8 +19,8 @@ export interface DraftSnapshot {
 
 /** Per-instance write commands; only the currently retained plugin may settle or acknowledge a token. */
 export interface DraftPersistence {
-  save(draft: ReviewDraft): void
-  remove(cohort: readonly Revision[]): void
+  save(this: void, draft: ReviewDraft): void
+  remove(this: void, cohort: readonly Revision[]): void
   retry(): void
   reset(): void
   applyLocal(): void

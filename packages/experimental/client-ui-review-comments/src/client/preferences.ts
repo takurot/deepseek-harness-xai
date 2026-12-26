@@ -17,7 +17,7 @@ interface Preferences {
     readonly recovered: boolean
     readonly unsaved: boolean
   }>
-  apply(includeHunkContext: boolean, input: string): boolean
+  apply(this: void, includeHunkContext: boolean, input: string): boolean
 }
 
 const browserStorage: PreferenceStorage = {

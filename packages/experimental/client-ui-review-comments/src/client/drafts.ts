@@ -58,7 +58,7 @@ export function createDraftStore(): DraftStore {
     const previous = scopes.get(key)
     if (previous !== undefined) return previous
     const instance = engine.create()
-    const persistence = createDraftPersistence(`dsh.review-comments.v1.${key}`, validDraft, instance.store.set)
+    const persistence = createDraftPersistence(`dsh.review-comments.v1.${key}`, validDraft, (snapshot) => { instance.store.set(snapshot) })
     const current = { instance: { ...instance, actions: { save: persistence.save, remove: persistence.remove } }, persistence }
     scopes.set(key, current)
     return current

@@ -43,7 +43,11 @@ async function fixture(send = vi.fn<IConversation['send']>(async () => {}), reas
   await session.ready
   if (reason === 'conversation absent') {
     const get = session.binding.ctx.get.bind(session.binding.ctx)
-    vi.spyOn(session.binding.ctx, 'get').mockImplementation(key => key === 'conversation' ? undefined : get(key))
+    vi.spyOn(session.binding.ctx, 'get').mockImplementation((key) => {
+      if (key === 'conversation') return undefined
+      const service: unknown = get(key)
+      return service
+    })
   }
   const batch = runtime.renderSlot('deliverables.review.actions', summary, { session })
   const line = runtime.renderSlot('deliverables.review.line.action', first, { session })
@@ -56,7 +60,7 @@ async function fixture(send = vi.fn<IConversation['send']>(async () => {}), reas
 afterEach(() => { localStorage.clear(); vi.restoreAllMocks() })
 
 it('registers after the owner declares the slots and retracts the whole feature on disposal', async () => {
-  expect(hostApply()).toBeUndefined()
+  hostApply()
   const h = await fixture()
   expect(h.line.view.getByRole('button', { name: 'Comment on Old line 4' })).toBeTruthy()
   expect(h.batch.view.getByRole('button', { name: 'Send review comments' })).toHaveProperty('disabled', true)
@@ -307,10 +311,10 @@ it('does not overwrite malformed drafts until explicit reset and preserves the t
 it('does not write while storage is unreadable and restores a prior guard without wiping typed text', async () => {
   const existing = JSON.stringify({ version: 2, drafts: [], guards: { 8: { token: 'old-token', cohort: [] } } })
   localStorage.setItem(draftKey, existing)
-  const get = Storage.prototype.getItem
+  const get = localStorage.getItem.bind(localStorage)
   const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function(this: Storage, key: string) {
     if (key === draftKey) throw new Error('denied')
-    return get.call(this, key)
+    return get(key)
   })
   const written = vi.spyOn(Storage.prototype, 'setItem')
   const h = await fixture()
@@ -392,9 +396,8 @@ it('can save the memory-only edit after the older receipt removes its exact base
   expect(h.batch.view.getByRole('textbox', { name: 'Review comment' })).toHaveProperty('value', 'Newer revision in memory')
   fireEvent.click(h.batch.view.getByRole('button', { name: 'Apply local edits' }))
   expect(h.batch.view.queryByText('These edits are only in memory.')).toBeNull()
-  const saved = JSON.parse(localStorage.getItem(draftKey)!)
+  const saved: unknown = JSON.parse(localStorage.getItem(draftKey)!)
   expect(saved).toMatchObject({ guards: {}, drafts: [{ text: 'Newer revision in memory' }] })
-  expect(saved.drafts).toHaveLength(1)
   await remount(h)
   fireEvent.click(h.line.view.getByRole('button', { name: /View comment on/ }))
   expect(h.batch.view.getByRole('textbox', { name: 'Review comment' })).toHaveProperty('value', 'Newer revision in memory')

@@ -28,8 +28,8 @@ export interface ReviewBatchInteraction extends PreferenceInteraction {
   acknowledge(seq: number, token: string): void
   recoverDrafts(intent: 'retry' | 'reset' | 'applyLocal' | 'discardLocal'): void
   edit(key: string, draft: ReviewDraft): void
-  range(key: string): void
-  close(key: string): void
+  range(this: void, key: string): void
+  close(this: void, key: string): void
 }
 
 type LineProps = Common & PropsRuntime<'deliverables.review.line.action'> & InjectFace<ReviewInteraction>
@@ -107,8 +107,8 @@ function Editor({ anchor, draft, canRange, focusInput, actions, t, close, range 
   focusInput: boolean
   actions: Common['actions']
   t: Common['t']
-  close(): void
-  range(byKeyboard: boolean): void
+  close: () => void
+  range: (byKeyboard: boolean) => void
 }): ReactNode {
   const [clipped, setClipped] = useState(false)
   const [whitespace, setWhitespace] = useState('')

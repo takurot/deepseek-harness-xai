@@ -18,10 +18,10 @@ export type Selection =
 type Selections = Readonly<Record<string, Selection | undefined>>
 interface SelectionControls {
   readonly state: ObservableSnapshot<Selections>
-  open(key: string, line: Line, existing: ReviewDraft | undefined, focus?: Line): void
-  edit(key: string, draft: ReviewDraft): void
-  range(key: string): void
-  close(key: string): void
+  open(this: void, key: string, line: Line, existing: ReviewDraft | undefined, focus?: Line): void
+  edit(this: void, key: string, draft: ReviewDraft): void
+  range(this: void, key: string): void
+  close(this: void, key: string): void
 }
 
 /**

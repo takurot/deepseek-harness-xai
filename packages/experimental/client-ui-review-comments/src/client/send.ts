@@ -20,7 +20,7 @@ type Admission = Pick<DraftPersistence, 'begin' | 'settle'>
 interface BatchOperations {
   readonly state: ObservableSnapshot<Statuses>
   readonly notice: ObservableSnapshot<Notice | null>
-  dismiss(seq: number): void
+  dismiss(this: void, seq: number): void
   dispose(): void
   acknowledge(sessionId: string, seq: number): void
   submit(sessionId: string, seq: number, turn: number, drafts: readonly ReviewDraft[],
@@ -37,6 +37,8 @@ export function createBatchOperations(preferences: () => ReviewPromptConfig): Ba
   const notice = createSnapshotStore<Notice | null>(null)
   let ordinal = 0
   let disposed = false
+  // The owning fiber may dispose while either asynchronous call is pending.
+  const isDisposed = (): boolean => disposed
   const publish = (sessionId: string, seq: number, status: Status | undefined): void => {
     const current = state.getSnapshot()
     if (status === undefined) {
@@ -58,7 +60,7 @@ export function createBatchOperations(preferences: () => ReviewPromptConfig): Ba
       withTarget: (work: (target: BatchTarget) => Promise<void>) => Promise<void>,
       admission: Admission): Promise<void> {
       const status = state.getSnapshot()[sessionId]?.[seq]
-      if (disposed || status === 'pending' || status === 'uncertain' || status === 'acceptedRetained') return
+      if (isDisposed() || status === 'pending' || status === 'uncertain' || status === 'acceptedRetained') return
       const batch = formatBatch(drafts, preferences())
       if (batch.kind !== 'ready') {
         publish(sessionId, seq, batch.kind)
@@ -69,19 +71,19 @@ export function createBatchOperations(preferences: () => ReviewPromptConfig): Ba
       let outcome: Outcome = 'notSent'
       try {
         await withTarget(async (target) => {
-          if (disposed) return
+          if (isDisposed()) return
           const token = admission.begin(seq, captured)
           if (token === null) { outcome = 'storageBlocked'; return }
           outcome = 'uncertain'
           await target.send(batch.text)
           outcome = 'acceptedRetained'
-          if (disposed || !target.stillCurrent()) return
+          if (isDisposed() || !target.stillCurrent()) return
           if (admission.settle(seq, token)) outcome = 'accepted'
         })
       } catch (_error) {
         // Only void fulfillment establishes admission; retain copies if that proof or safe cleanup is missing.
       }
-      if (disposed) return
+      if (isDisposed()) return
       publish(sessionId, seq, outcome)
       notice.set({ seq: ++ordinal, kind: outcome, turn })
     },

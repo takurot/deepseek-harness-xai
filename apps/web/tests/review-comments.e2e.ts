@@ -95,7 +95,7 @@ it.skipIf(MODE === 'record').each(['acknowledged', 'receipt lost', 'cleanup refu
   const limit = () => review.getByRole('textbox', { name: 'Maximum comments per message' })
   const context = () => review.getByRole('switch', { name: 'Include hunk context' })
   const applyPreferences = () => review.getByRole('button', { name: 'Apply settings' }).click()
-  await page.evaluate(key => localStorage.setItem(key, 'null'), `dsh.review-comments.v1.${a}`)
+  await page.evaluate((key) => { localStorage.setItem(key, 'null') }, `dsh.review-comments.v1.${a}`)
   await openReview(page, 'intro.md')
   await review.getByRole('alert').filter({ hasText: 'Saved drafts are damaged' }).waitFor()
   await review.getByText('Reset damaged saved drafts', { exact: true }).click()
@@ -220,10 +220,12 @@ it.skipIf(MODE === 'record').each(['acknowledged', 'receipt lost', 'cleanup refu
   await review.waitFor({ state: 'hidden' })
   if (receipt === 'cleanup refused') {
     await page.evaluate((key) => {
-      const setItem = Storage.prototype.setItem
+      const descriptor = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem')
+      const setItem: unknown = descriptor?.value
+      if (typeof setItem !== 'function') throw new Error('Storage.setItem is required for the fault injection')
       Storage.prototype.setItem = function (name, value) {
-        if (name === key) throw new DOMException('Review cleanup unavailable', 'QuotaExceededError')
-        setItem.call(this, name, value)
+        if (this === localStorage && name === key) throw new DOMException('Review cleanup unavailable', 'QuotaExceededError')
+        Reflect.apply(setItem, this, [name, value])
       }
     }, `dsh.review-comments.v1.${a}`)
   }
