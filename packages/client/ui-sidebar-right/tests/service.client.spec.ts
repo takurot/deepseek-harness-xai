@@ -1082,3 +1082,23 @@ it('retires a projected guide occurrence when the Session store is replaced', ()
   expect(occurrence.signal.aborted).toBe(true)
   expect(h.controller.tabDomain.occurrence(SESSION, replacement).signal.aborted).toBe(false)
 })
+
+it('keeps a pending expansion when the slot releases and re-adopts its Session store', () => {
+  const frameGeometry = createSnapshotStore<FrameGeometry>({
+    sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true,
+  })
+  const h = harness({
+    frameGeometry,
+    setRightPanelPreference(rightPanel) { frameGeometry.set({ ...frameGeometry.getSnapshot(), rightPanel }) },
+  })
+  const stop = frameGeometry.subscribe(h.syncFramePresentation)
+  h.show(SESSION)
+  h.expand()
+  h.unadopt()
+  const next = h.store.create(SESSION)
+  const release = h.adopt(SESSION, next)
+  frameGeometry.set({ sidebar: 280, rightbar: null })
+  expect(next.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(true)
+  release()
+  stop()
+})

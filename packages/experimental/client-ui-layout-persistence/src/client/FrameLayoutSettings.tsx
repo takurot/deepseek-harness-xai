@@ -19,10 +19,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
  */
 export function createLayoutSettingsForm(scope: ConfigForm<LayoutPersistenceSettings>) {
   const width = settingsNumberField('minPaneWidth')
+  const decimal = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/u
   const form = new SettingsFormModel(scope, [
     settingsTextField('framePersistence'),
     settingsTextField('defaultRightPanel'),
-    { ...width, parse: text => Number(text) < 0 ? undefined : width.parse(text) },
+    { ...width, parse(text) {
+      const draft = text.trim()
+      if (draft !== '' && (!decimal.test(draft) || Number(draft) < 0)) return undefined
+      return width.parse(draft)
+    } },
   ])
   const frameSettings = form.bind(() => ({
     ...form.shell(),

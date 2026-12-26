@@ -342,3 +342,22 @@ it('does not recycle a transient guide ID after collapse', () => {
   store.actions.openContent(session, { kind: 'text', contentId: 'a', title: 'A' }, open)
   expect(open.mock.calls[0]![0]).not.toBe(guideId)
 })
+
+it('replays a dismissal when a saved expanded dock leaves provisional frame ownership', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.setExpanded(session, true)
+  store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
+  store.actions.setExpanded(session, true)
+  store.actions.setExpanded(session, false)
+  store.actions.useFramePresentation(undefined)
+  expect(store.getSnapshot().bySession[session]!.layout.expanded).toBe(false)
+})
+
+it('keeps the visible default tab when the initial settings resolve to off', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
+  store.actions.setExpanded(session, true)
+  const visible = Object.values(store.getSnapshot().bySession[session]!.layout.tabs)[0]!
+  store.actions.useFramePresentation(undefined)
+  expect(readSidebarLayout(session)!.layout.tabs[visible.id]).toEqual(visible)
+})

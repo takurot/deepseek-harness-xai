@@ -63,8 +63,8 @@ export interface SidebarRightState {
   frameManaged?: boolean
   /** The Host has yet to resolve which scope owns presentation. */
   framePending?: boolean
-  /** Session to expand if the initial settings read settles in off mode. */
-  pendingDockOpen?: string
+  /** Session presentation to apply if the initial settings read settles in off mode. */
+  pendingPresentation?: { sessionId: string; expanded: boolean }
 }
 
 /** A planner call, as the store needs it: state and a mint in, operations out. */
@@ -257,6 +257,7 @@ interface ReservedGuide {
 interface GuideReservation {
   reserve(create: () => ReservedGuide): ReservedGuide
   highWater(): number
+  current(): ReservedGuide | undefined
 }
 
 /**
@@ -306,7 +307,7 @@ function affectsOnlyFloats(ops: readonly LayoutOp[], before: LayoutState, after:
  */
 function advance(
   draft: SidebarRightState, surface: SurfaceState, plan: SurfacePlan, seed: () => SidebarRightSeed,
-  reservation: GuideReservation | undefined, floatingOnly = false, openingSession?: string,
+  reservation: GuideReservation | undefined, floatingOnly = false, presentation?: { sessionId: string; open: boolean },
 ): SurfaceState {
   const background = draft.frameManaged === true && draft.framePreference === undefined
   const { layout, guide, counter, makeTab } = prepareLayout(surface, draft.framePreference, seed, reservation, !background)
@@ -321,10 +322,11 @@ function advance(
     const dismissed = planned.some(op => op.type === 'setExpanded' && !op.expanded)
     const lastTabClosed = !floatEdit && ops.some(op => op.type === 'closeTab')
       && !dockPaneIds(after).some(id => getPane(after, id).tabs.length > 0)
-    if (dismissed || lastTabClosed) delete draft.pendingDockOpen
-    else if (openingSession !== undefined && !floatEdit && after.expanded) draft.pendingDockOpen = openingSession
+    if (presentation !== undefined && (dismissed || lastTabClosed || presentation.open && !floatEdit && after.expanded)) {
+      draft.pendingPresentation = { sessionId: presentation.sessionId, expanded: !dismissed && !lastTabClosed }
+    }
   }
-  if (draft.framePreference !== undefined && (!draft.framePending || openingSession !== undefined || ops.length > 0 || !after.expanded)
+  if (draft.framePreference !== undefined && (!draft.framePending || presentation?.open === true || ops.length > 0 || !after.expanded)
     && (after.expanded !== layout.expanded || after.mode !== layout.mode)) {
     draft.framePreference = { expanded: after.expanded, mode: after.mode }
   }
@@ -356,7 +358,9 @@ function seat(
 type SidebarRightActions = {
   useFramePresentation: (
     draft: SidebarRightState, preference: RightPanelPreference | undefined, managed?: boolean, pending?: boolean,
+    carried?: SidebarRightState['pendingPresentation'],
   ) => void
+  discardPendingPresentation: (draft: SidebarRightState) => void
   open: (draft: SidebarRightState, sessionId: string) => void
   setExpanded: (draft: SidebarRightState, sessionId: string, expanded: boolean) => void
   toggleExpanded: (draft: SidebarRightState, sessionId: string) => void
@@ -420,31 +424,40 @@ export function createSidebarRightStore(
   const define = (reservation?: GuideReservation) => defineStore<SidebarRightState, SidebarRightActions>({
     init: (): SidebarRightState => ({ bySession: {} }),
     actions: {
-      useFramePresentation: (d, preference: RightPanelPreference | undefined, managed = preference !== undefined, pending = false) => {
+      useFramePresentation: (d, preference: RightPanelPreference | undefined, managed = preference !== undefined,
+        pending = false, carried?: SidebarRightState['pendingPresentation']) => {
         if (Boolean(d.frameManaged) !== managed) d.frameManaged = managed
         if (Boolean(d.framePending) !== pending) d.framePending = pending
         if (d.framePreference?.expanded !== preference?.expanded || d.framePreference?.mode !== preference?.mode) {
           d.framePreference = preference
         }
-        const openingSession = d.pendingDockOpen
-        if (!pending && openingSession !== undefined) {
-          delete d.pendingDockOpen
+        if (carried !== undefined) d.pendingPresentation = carried
+        const intent = d.pendingPresentation
+        if (!pending && intent !== undefined) {
+          delete d.pendingPresentation
           if (!managed) {
-            d.bySession = seat(d, openingSession, s => advance(d, s, state => planSetExpanded(state, true), seed, reservation))
+            const { sessionId, expanded } = intent
+            const guide = reservation?.current()
+            d.bySession = seat(d, sessionId, s => advance(d, s, (state, mint) => {
+              const ops = planSetExpanded(state, expanded)
+              if (!expanded || guide === undefined) return ops
+              return [...ops, ...planSettle(replay(state, ops), mint, () => guide.tab)]
+            }, seed, reservation))
           }
         }
       },
+      discardPendingPresentation: (d) => { delete d.pendingPresentation },
       // Materialize a session's surface without changing it, so the first read
       // after a session switch sees the collapsed empty column rather than nothing.
       open: (d, sessionId: string) => { d.bySession = seat(d, sessionId, surface => surface) },
       setExpanded: (d, sessionId: string, expanded: boolean) => {
         d.bySession = seat(d, sessionId, s => advance(
-          d, s, state => planSetExpanded(state, expanded), seed, reservation, false, expanded ? sessionId : undefined,
+          d, s, state => planSetExpanded(state, expanded), seed, reservation, false, { sessionId, open: expanded },
         ))
       },
       toggleExpanded: (d, sessionId: string) => {
         d.bySession = seat(d, sessionId, s => advance(
-          d, s, state => planSetExpanded(state, !state.expanded), seed, reservation, false, sessionId,
+          d, s, state => planSetExpanded(state, !state.expanded), seed, reservation, false, { sessionId, open: true },
         ))
       },
       // Only Session-owned presentation belongs in dock history.
@@ -541,7 +554,7 @@ export function createSidebarRightStore(
           if (replace !== undefined && revealed === undefined) ops.push({ type: 'closeTab', tabId: replace })
           settled(planned.tabId)
           return ops
-        }, seed, reservation, intent.destination === 'float', sessionId))
+        }, seed, reservation, intent.destination === 'float', { sessionId, open: true }))
       },
       // A page is never copied: the copy would sit beside it in the same pane.
       duplicateTab: (d, sessionId: string, tabId: TabId) => {
@@ -562,7 +575,7 @@ export function createSidebarRightStore(
           // The collapse also leaves fullscreen: the reopened column shows only
           // the reseeded default page, which never earns the whole window.
           return [{ type: 'closeTab', tabId }, ...planSetMode(state, 'push'), ...planSetExpanded(state, false)]
-        }, seed, reservation, isFloatingTab(s.layout, tabId)))
+        }, seed, reservation, isFloatingTab(s.layout, tabId), { sessionId, open: false }))
       },
       focusTab: (d, sessionId: string, tabId: TabId) => {
         d.bySession = seat(d, sessionId, s =>
@@ -601,7 +614,7 @@ export function createSidebarRightStore(
           /* v8 ignore next -- a floating pane holds exactly one tab. */
           const ops = floated === undefined ? plan() : arriving(state, floated, activeDockPaneId(state), plan)
           return [...planSetExpanded(state, true), ...ops]
-        }, seed, reservation, false, sessionId))
+        }, seed, reservation, false, { sessionId, open: true }))
       },
       moveFloat: (d, sessionId: string, paneId: PaneId, x: number, y: number) => {
         d.bySession = seat(d, sessionId, s => advance(d, s, () => [{ type: 'moveFloat', paneId, x, y }], seed, reservation, true))
@@ -632,6 +645,7 @@ export function createSidebarRightStore(
         return reserved
       },
       highWater: () => highWater,
+      current: () => reserved,
     }
     const instance = define(reservation).create(scopeKey)
     const saved = readSidebarLayout(scopeKey)

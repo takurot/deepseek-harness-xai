@@ -57,12 +57,12 @@ it('resets the minimum width to the configured default', async () => {
   } finally { dispose() }
 })
 
-it('preserves a malformed width draft and blocks saves', () => {
+it.each(['1e', '0x100', '0b10'])('preserves invalid width draft %s and blocks saves', (draft) => {
   const { ja, mutate, dispose } = bench()
   try {
     const width = screen.getByLabelText(ja.minPaneWidth)
-    fireEvent.change(width, { target: { value: '1e' } })
-    expect(width).toHaveProperty('value', '1e')
+    fireEvent.change(width, { target: { value: draft } })
+    expect(width).toHaveProperty('value', draft)
     expect(screen.getByRole('button', { name: ja.save })).toHaveProperty('disabled', true)
     expect(mutate).not.toHaveBeenCalled()
   } finally { dispose() }
