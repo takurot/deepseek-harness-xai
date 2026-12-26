@@ -145,6 +145,7 @@ describe('ReviewTab', () => {
     revision?: number
     address?: string
     cwd?: string | undefined
+    renderSlot?: (name: string, owner: object) => React.ReactNode
   } = {}) {
     const summaries = options.summaries ?? new ChangesSummaryStore()
     const diffs = options.diffs ?? new ChangesDiffStore()
@@ -170,7 +171,7 @@ describe('ReviewTab', () => {
     }
     const navigation = { address: options.address ?? ADDRESS, params: options.params, revision: options.revision ?? 1 }
     const runtime = {
-      renderSlot: renderFileActions,
+      renderSlot: options.renderSlot ?? renderFileActions,
       useTabInfo: () => ({
         sidebar: { expanded: true, fullscreen: false }, panel: { id: 'pane-1', isFloating: false },
         tab: { id: TAB, kind: 'changes-review', contentId: options.address ?? ADDRESS, title: 'Review', visible: true, navigation, signal: aborter.signal, actions: tabActions },
@@ -183,6 +184,7 @@ describe('ReviewTab', () => {
       useChangesDiff: hookOf(diffs.state),
       usePresentedOpen: hookOf(controller.state),
       usePresentedHost: hookOf(controller.host),
+      useReviewLineActions: <T,>(select: (hasActions: boolean) => T): T => select(options.renderSlot !== undefined),
       t: makeTranslate(options.locale ?? en),
       ...injected,
     } as ReviewTabProps
@@ -295,6 +297,37 @@ describe('ReviewTab', () => {
       act(() => { diffs.state.set({ [changesDiffUrl(SESSION, 5, 0)]: { ...text, hunks: oneSidedHunks } }) })
       expect(view.container.querySelector('[data-review-view]')?.getAttribute('data-review-view')).toBe('split')
     }
+  })
+
+  it('gives the line contributor the same real side and source coordinates in each layout', () => {
+    const summaries = new ChangesSummaryStore()
+    summaries.state.set({ [SUMMARY_URL]: summary })
+    const diffs = new ChangesDiffStore()
+    const url = changesDiffUrl(SESSION, 5, 0)
+    diffs.state.set({ [url]: text })
+    const selected = vi.fn()
+    const { view } = mount({ summaries, diffs, renderSlot: (name, owner) => {
+      if (name === 'deliverables.review.actions') return <button type="button">Batch actions</button>
+      if (name !== 'deliverables.review.line.action') return null
+      const { side, line } = owner as { side: string; line: number }
+      return <button type="button" onClick={() => { selected(owner) }}>{side} {line}</button>
+    } })
+    const coordinates = () => view.getAllByRole('button', { name: /^(old|new) \d+$/ }).map(el => el.textContent).sort()
+    const expected = ['new 1', 'new 11', 'new 2', 'new 3', 'new 4', 'old 1', 'old 10', 'old 2', 'old 20', 'old 3']
+    for (const toggle of [undefined, en['review.wrapAria'], en['review.splitAria'], en['review.wrapAria']]) {
+      if (toggle !== undefined) fireEvent.click(view.getByRole('button', { name: toggle }))
+      expect(coordinates()).toEqual(expected)
+      fireEvent.click(view.getByRole('button', { name: 'new 4' }))
+      expect(selected).toHaveBeenLastCalledWith(expect.objectContaining({
+        seq: 5, turn: 2, path: 'src/app/main.ts', side: 'new', line: 4, old: 3, new: 4,
+        context: { header: '@@ -1,3 +1,4 @@', lines: [{ line: 2, text: 'B' }, { line: 3, text: 'c' }, { line: 4, text: 'd' }] },
+      }))
+    }
+    act(() => { diffs.state.set({ [url]: { ...text, hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, lines: ['+only'] }] } }) })
+    expect(coordinates()).toEqual(['new 1'])
+    act(() => { diffs.state.set({ [url]: 'missing' }) })
+    expect(view.queryByRole('button', { name: /^(old|new) \d+$/ })).toBeNull()
+    expect(view.getByRole('button', { name: 'Batch actions' })).toBeTruthy()
   })
 
   it('syntax-highlights recognized source files with the shared code grammar', () => {
