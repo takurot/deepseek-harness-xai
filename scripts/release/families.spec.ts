@@ -65,6 +65,7 @@ describe('release families', () => {
       '@deepseek-ai/dsh-experimental-client-ui-forge',
       '@deepseek-ai/dsh-experimental-client-ui-layout-persistence',
       '@deepseek-ai/dsh-client-ui-plugin-recommendations',
+      '@deepseek-ai/dsh-experimental-client-ui-review-comments',
       '@deepseek-ai/dsh-experimental-client-ui-stats',
       '@deepseek-ai/dsh-experimental-client-ui-voice-input',
       '@deepseek-ai/dsh-experimental-computer-use-cua-driver-mcp',
