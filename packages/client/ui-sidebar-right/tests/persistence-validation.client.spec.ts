@@ -367,14 +367,16 @@ it('keeps the visible default tab when the initial settings resolve to off', () 
   expect(saved.activePaneId).toBe(floating)
 })
 
-it('keeps a final tab closed and resets fullscreen when pending settings resolve to off', () => {
+it.each([false, true])('resets fullscreen after the final tab closes in pending mode (reopen: %s)', (reopen) => {
   const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
   const opened = vi.fn<(id: TabId) => void>()
   store.actions.openContent(session, { kind: 'text', contentId: 'sole', title: 'Sole' }, opened)
   store.actions.setMode(session, 'fullscreen')
   store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
   store.actions.closeTab(session, opened.mock.calls[0]![0])
+  if (reopen) store.actions.setExpanded(session, true)
   store.actions.useFramePresentation(undefined)
-  expect(readSidebarLayout(session)!.layout).toMatchObject({ expanded: false, mode: 'push', tabs: {} })
-  expect(Object.keys(readSidebarLayout(session)!.layout.tabs)).toEqual([])
+  const { layout: saved } = readSidebarLayout(session)!
+  expect(saved).toMatchObject({ expanded: reopen, mode: 'push' })
+  expect(Object.values(saved.tabs).map(entry => entry.title)).toEqual(reopen ? ['Start'] : [])
 })

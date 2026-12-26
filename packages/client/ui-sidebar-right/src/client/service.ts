@@ -38,7 +38,7 @@ import { sidebarTargetFromElement, type SidebarRightTarget } from './focus.ts'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { FloatRect, LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit'
-import { activeDockPaneId, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit'
+import { activeDockPaneId, EMPTY_HISTORY, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit'
 import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightTabParamsFor } from './contract/params.ts'
@@ -62,6 +62,8 @@ export interface SidebarRightSurfaceStore {
 
 /** One adoption of a session's store; the token a release compares against. */
 interface Adoption {
+  /** A cleared dock rejoins the inventory on its next dock edit. */
+  clearedHistory?: SurfaceState['history']
   readonly store: SidebarRightSurfaceStore
   readonly unsubscribe: () => void
 }
@@ -149,7 +151,11 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
   return {
     controller,
     forget: (sessionId) => {
-      adopted.get(sessionId)?.store.actions.discardPendingPresentation()
+      const adoption = adopted.get(sessionId)
+      if (adoption !== undefined) {
+        adoption.clearedHistory = adoption.store.getSnapshot().bySession[sessionId]?.history ?? EMPTY_HISTORY
+        adoption.store.actions.discardPendingPresentation()
+      }
       inventory.remove(sessionId)
       rooms.delete(sessionId)
       flashes.delete(sessionId)
@@ -175,7 +181,10 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       const sync = (): void => {
         const snapshot = store.getSnapshot()
         const surface = snapshot.bySession[sessionId]
-        inventory.update(sessionId, Object.values(surface?.layout.tabs ?? {}))
+        if (adoption.clearedHistory !== (surface?.history ?? EMPTY_HISTORY)) {
+          delete adoption.clearedHistory
+          inventory.update(sessionId, Object.values(surface?.layout.tabs ?? {}))
+        }
         const reconcile = hadSurface || surface !== undefined
         hadSurface = surface !== undefined
         if (reconcile) controller.tabDomain.sync(sessionId, surface?.layout)

@@ -1124,9 +1124,17 @@ it('removes the inventory for a forgotten Session with a pending dock opening', 
     frameGeometry,
     setRightPanelPreference(rightPanel) { frameGeometry.set({ ...frameGeometry.getSnapshot(), rightPanel }) },
   })
+  const stop = frameGeometry.subscribe(h.syncFramePresentation)
   h.publish()
   h.controller.openResource('dsh-resource://file/session/s-test/pending.txt')
   expect(h.controller.openTabs.getSnapshot().some(tab => tab.contentId.endsWith('/pending.txt'))).toBe(true)
   h.forget(SESSION)
+  frameGeometry.set({ sidebar: 280, rightbar: null })
   expect(h.controller.openTabs.getSnapshot()).toEqual([])
+  h.controller.openResource('dsh-resource://file/session/s-test/reopened.txt')
+  expect(h.controller.openTabs.getSnapshot().some(tab => tab.contentId.endsWith('/reopened.txt'))).toBe(true)
+  h.unadopt()
+  h.forget(SESSION)
+  expect(h.controller.openTabs.getSnapshot()).toEqual([])
+  stop()
 })

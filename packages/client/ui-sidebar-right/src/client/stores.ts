@@ -323,7 +323,10 @@ function advance(
     const lastTabClosed = !floatEdit && ops.some(op => op.type === 'closeTab')
       && !dockPaneIds(after).some(id => getPane(after, id).tabs.length > 0)
     if (presentation !== undefined && (dismissed || lastTabClosed || presentation.open && !floatEdit && after.expanded)) {
-      draft.pendingPresentation = { sessionId: presentation.sessionId, expanded: !dismissed && !lastTabClosed, resetMode: lastTabClosed }
+      const { sessionId } = presentation
+      const previous = draft.pendingPresentation
+      const resetMode = lastTabClosed || (previous?.sessionId === sessionId && previous.resetMode)
+      draft.pendingPresentation = { sessionId, expanded: !dismissed && !lastTabClosed, resetMode }
     }
   }
   if (draft.framePreference !== undefined && (!draft.framePending || presentation?.open === true || ops.length > 0 || !after.expanded)
