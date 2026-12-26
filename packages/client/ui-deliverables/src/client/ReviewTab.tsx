@@ -33,6 +33,7 @@ export interface ReviewInjected {
     changesDiff: ObservableSnapshot<ReturnType<ChangesDiffStore['state']['getSnapshot']>>
     presentedOpen: ObservableSnapshot<ReturnType<PresentedOpenController['state']['getSnapshot']>>
     presentedHost: ObservableSnapshot<ReturnType<PresentedOpenController['host']['getSnapshot']>>
+    reviewLineActions: ObservableSnapshot<boolean>
   }
   loadChangesSummary: ChangesSummaryStore['load']
   loadChangesDiff: ChangesDiffStore['load']
@@ -42,7 +43,8 @@ export interface ReviewInjected {
 
 /** The body's composed props: the tab it draws, its store, its injected face, and its copy. */
 export type ReviewTabProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsStore<ReturnType<typeof createReviewStore>>
-  & InjectFace<ReviewInjected> & PropsLocale<typeof NS> & PropsRenderSlots<'deliverables.review.file.actions'>
+  & InjectFace<ReviewInjected> & PropsLocale<typeof NS>
+  & PropsRenderSlots<'deliverables.review.file.actions' | 'deliverables.review.line.action' | 'deliverables.review.actions'>
 
 /** The file index a navigation names, when it names one. */
 function navigatedIndex(params: unknown): number | undefined {
@@ -67,7 +69,7 @@ function Counts({ file, t }: { file: WorkspaceChangedFile } & PropsLocale<typeof
  */
 export function ReviewTab({
   useTabInfo, sessionId, useSessions, useStore, actions, useChangesSummary, useChangesDiff, usePresentedOpen, usePresentedHost,
-  loadChangesSummary, loadChangesDiff, reloadPresentedHost, openChanged, t, renderSlot,
+  loadChangesSummary, loadChangesDiff, reloadPresentedHost, openChanged, t, renderSlot, useReviewLineActions,
 }: ReviewTabProps): ReactNode {
   const { tab } = useTabInfo()
   const { navigation, signal } = tab
@@ -78,6 +80,7 @@ export function ReviewTab({
   const summary = useChangesSummary(value => value[changesSummaryUrl(sessionId, seq)])
   const state = useStore(store => store.byTab[tab.id])
   const host = usePresentedHost(value => value)
+  const hasLineActions = useReviewLineActions(value => value)
   // Every navigation to this tab applies its file index once; the first one seeds the tab's choices.
   useEffect(() => {
     if (state?.navigated === navigation.revision) return
@@ -154,7 +157,11 @@ export function ReviewTab({
       {summaryState === 'loading' && <p className={diffCss.status} role="status">{t('diff.loading')}</p>}
       {summaryState === 'missing' && <p className={diffCss.status}>{t('diff.missing')}</p>}
       {file !== undefined && <FileDiff state={diffState} split={split} wrap={wrap} t={t}
-        retry={() => { void loadChangesDiff(sessionId, seq, index) }} />}
+        retry={() => { void loadChangesDiff(sessionId, seq, index) }}
+        renderLineAction={hasLineActions ? line => renderSlot('deliverables.review.line.action', {
+          ...line, seq, turn: coordinates.turn, path: file.path,
+        }) : undefined} />}
+      {renderSlot('deliverables.review.actions', { seq, turn: coordinates.turn })}
     </div>
   )
 }
