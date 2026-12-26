@@ -100,7 +100,10 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
   syncFramePresentation: () => void
 } {
   const adopted = new Map<SessionId, Adoption>()
-  const releasedPresentation = new Map<SessionId, NonNullable<SidebarRightState['pendingPresentation']>>()
+  const releasedPresentation = new Map<SessionId, {
+    intent: NonNullable<SidebarRightState['pendingPresentation']>
+    sessionOwned: boolean
+  }>()
   const rooms = new Map<SessionId, RoomRule>()
   const onScreen = createSnapshotStore<SessionId | undefined>(undefined)
   const frame = host.frame
@@ -117,7 +120,12 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
     const previous = previousGeometry
     previousGeometry = geometry
     if (previous?.rightPanel === geometry?.rightPanel && previous?.rightPanelPending === geometry?.rightPanelPending) return
-    if (geometry?.rightPanel !== undefined && geometry.rightPanelPending !== true) releasedPresentation.clear()
+    if (previous?.rightPanelPending && !geometry?.rightPanelPending) {
+      for (const [id, released] of releasedPresentation) {
+        if (geometry?.rightPanel === undefined) released.sessionOwned = true
+        else if (!released.sessionOwned) releasedPresentation.delete(id)
+      }
+    }
     const current = onScreen.getSnapshot()
     if (Boolean(previous?.rightPanel) === Boolean(geometry?.rightPanel) && previous?.rightPanelPending === geometry?.rightPanelPending) {
       if (current !== undefined) applyFrame(adopted.get(current)?.store, true)
@@ -131,7 +139,9 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
   const retire = (sessionId: SessionId, adoption: Adoption): void => {
     adoption.unsubscribe()
     const snapshot = adoption.store.getSnapshot()
-    if (snapshot.pendingPresentation !== undefined) releasedPresentation.set(sessionId, snapshot.pendingPresentation)
+    if (snapshot.pendingPresentation !== undefined) {
+      releasedPresentation.set(sessionId, { intent: snapshot.pendingPresentation, sessionOwned: false })
+    }
     if (snapshot.framePreference === undefined) return
     applyFrame(adoption.store, false)
     controller.tabDomain.sync(sessionId, adoption.store.getSnapshot().bySession[sessionId]?.layout)
@@ -139,11 +149,11 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
   return {
     controller,
     forget: (sessionId) => {
+      adopted.get(sessionId)?.store.actions.discardPendingPresentation()
       inventory.remove(sessionId)
       rooms.delete(sessionId)
       flashes.delete(sessionId)
       releasedPresentation.delete(sessionId)
-      adopted.get(sessionId)?.store.actions.discardPendingPresentation()
     },
     show: (sessionId) => {
       const previous = onScreen.getSnapshot()
@@ -159,7 +169,8 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       if (previous !== undefined) retire(sessionId, previous)
       const carried = releasedPresentation.get(sessionId)
       releasedPresentation.delete(sessionId)
-      applyFrame(store, onScreen.getSnapshot() === sessionId, carried)
+      if (carried?.sessionOwned) store.actions.useFramePresentation(undefined, false, false, carried.intent)
+      applyFrame(store, onScreen.getSnapshot() === sessionId, carried?.sessionOwned ? undefined : carried?.intent)
       let hadSurface = false
       const sync = (): void => {
         const snapshot = store.getSnapshot()

@@ -358,6 +358,23 @@ it('keeps the visible default tab when the initial settings resolve to off', () 
   store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
   store.actions.setExpanded(session, true)
   const visible = Object.values(store.getSnapshot().bySession[session]!.layout.tabs)[0]!
+  store.actions.openContent(session, { kind: 'text', contentId: 'float', title: 'Float', destination: 'float' }, () => {})
+  const floating = store.getSnapshot().bySession[session]!.layout.activePaneId
   store.actions.useFramePresentation(undefined)
-  expect(readSidebarLayout(session)!.layout.tabs[visible.id]).toEqual(visible)
+  const { layout: saved } = readSidebarLayout(session)!
+  expect(saved.tabs[visible.id]).toEqual(visible)
+  expect(saved.floats).toContain(floating)
+  expect(saved.activePaneId).toBe(floating)
+})
+
+it('keeps a final tab closed and resets fullscreen when pending settings resolve to off', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  const opened = vi.fn<(id: TabId) => void>()
+  store.actions.openContent(session, { kind: 'text', contentId: 'sole', title: 'Sole' }, opened)
+  store.actions.setMode(session, 'fullscreen')
+  store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
+  store.actions.closeTab(session, opened.mock.calls[0]![0])
+  store.actions.useFramePresentation(undefined)
+  expect(readSidebarLayout(session)!.layout).toMatchObject({ expanded: false, mode: 'push', tabs: {} })
+  expect(Object.keys(readSidebarLayout(session)!.layout.tabs)).toEqual([])
 })

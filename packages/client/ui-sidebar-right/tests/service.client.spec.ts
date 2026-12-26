@@ -1083,7 +1083,19 @@ it('retires a projected guide occurrence when the Session store is replaced', ()
   expect(h.controller.tabDomain.occurrence(SESSION, replacement).signal.aborted).toBe(false)
 })
 
-it('keeps a pending expansion when the slot releases and re-adopts its Session store', () => {
+it.each([
+  ['pending', [], true],
+  ['resolved to local', [{ sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' } }], false],
+  ['resolved to off and then enabled', [
+    { sidebar: 280, rightbar: null },
+    { sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' } },
+  ], true],
+  ['released on read failure and then retried', [
+    { sidebar: 280, rightbar: null },
+    { sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true },
+    { sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' } },
+  ], true],
+] as const)('restores the Session after its store is replaced with settings %s', (_settings, beforeAdoption, expanded) => {
   const frameGeometry = createSnapshotStore<FrameGeometry>({
     sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true,
   })
@@ -1095,10 +1107,26 @@ it('keeps a pending expansion when the slot releases and re-adopts its Session s
   h.show(SESSION)
   h.expand()
   h.unadopt()
+  for (const geometry of beforeAdoption) frameGeometry.set(geometry)
   const next = h.store.create(SESSION)
   const release = h.adopt(SESSION, next)
   frameGeometry.set({ sidebar: 280, rightbar: null })
-  expect(next.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(true)
+  expect(next.getSnapshot().bySession[SESSION]?.layout.expanded ?? false).toBe(expanded)
   release()
   stop()
+})
+
+it('removes the inventory for a forgotten Session with a pending dock opening', () => {
+  const frameGeometry = createSnapshotStore<FrameGeometry>({
+    sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true,
+  })
+  const h = harness({
+    frameGeometry,
+    setRightPanelPreference(rightPanel) { frameGeometry.set({ ...frameGeometry.getSnapshot(), rightPanel }) },
+  })
+  h.publish()
+  h.controller.openResource('dsh-resource://file/session/s-test/pending.txt')
+  expect(h.controller.openTabs.getSnapshot().some(tab => tab.contentId.endsWith('/pending.txt'))).toBe(true)
+  h.forget(SESSION)
+  expect(h.controller.openTabs.getSnapshot()).toEqual([])
 })

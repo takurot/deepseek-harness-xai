@@ -64,7 +64,7 @@ export interface SidebarRightState {
   /** The Host has yet to resolve which scope owns presentation. */
   framePending?: boolean
   /** Session presentation to apply if the initial settings read settles in off mode. */
-  pendingPresentation?: { sessionId: string; expanded: boolean }
+  pendingPresentation?: { sessionId: string; expanded: boolean; resetMode: boolean }
 }
 
 /** A planner call, as the store needs it: state and a mint in, operations out. */
@@ -323,7 +323,7 @@ function advance(
     const lastTabClosed = !floatEdit && ops.some(op => op.type === 'closeTab')
       && !dockPaneIds(after).some(id => getPane(after, id).tabs.length > 0)
     if (presentation !== undefined && (dismissed || lastTabClosed || presentation.open && !floatEdit && after.expanded)) {
-      draft.pendingPresentation = { sessionId: presentation.sessionId, expanded: !dismissed && !lastTabClosed }
+      draft.pendingPresentation = { sessionId: presentation.sessionId, expanded: !dismissed && !lastTabClosed, resetMode: lastTabClosed }
     }
   }
   if (draft.framePreference !== undefined && (!draft.framePending || presentation?.open === true || ops.length > 0 || !after.expanded)
@@ -334,6 +334,24 @@ function advance(
   const settled = planSettle(after, counter.mint, after.expanded && !keepEmpty ? makeTab : undefined)
   const stepped = record(surface.history, surface.layout, [...keepEmpty ? [] : guide, ...ops, ...settled])
   return { layout: stepped.state, history: stepped.history, minted: counter.used() }
+}
+
+function applySessionPresentation(
+  surface: SurfaceState, intent: NonNullable<SidebarRightState['pendingPresentation']>,
+  seed: () => SidebarRightSeed, reservation: GuideReservation | undefined,
+): SurfaceState {
+  const { layout } = surface
+  const ops = [...intent.resetMode ? planSetMode(layout, 'push') : [], ...planSetExpanded(layout, intent.expanded)]
+  const counter = counting(Math.max(surface.minted, reservation?.highWater() ?? 0))
+  if (intent.expanded) {
+    const guide = reservation?.current()
+    const settled = planSettle(replay(layout, ops), counter.mint, id => guide?.tab ?? seedRecord(id, seed))
+    ops.push(...settled)
+    if (settled.length > 0 && layout.floats.includes(layout.activePaneId)) ops.push({ type: 'focusPane', paneId: layout.activePaneId })
+  }
+  if (ops.length === 0) return surface
+  const { state, history } = record(surface.history, layout, ops)
+  return { layout: state, history, minted: counter.used() }
 }
 
 /**
@@ -436,13 +454,7 @@ export function createSidebarRightStore(
         if (!pending && intent !== undefined) {
           delete d.pendingPresentation
           if (!managed) {
-            const { sessionId, expanded } = intent
-            const guide = reservation?.current()
-            d.bySession = seat(d, sessionId, s => advance(d, s, (state, mint) => {
-              const ops = planSetExpanded(state, expanded)
-              if (!expanded || guide === undefined) return ops
-              return [...ops, ...planSettle(replay(state, ops), mint, () => guide.tab)]
-            }, seed, reservation))
+            d.bySession = seat(d, intent.sessionId, s => applySessionPresentation(s, intent, seed, reservation))
           }
         }
       },
