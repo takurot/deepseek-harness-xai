@@ -121,5 +121,6 @@ describe.skipIf(webSnapshotMode() === 'record')('frame layout persistence', () =
     await expand.waitFor()
     expect(await width()).toMatch(/^280px /u)
     expect(await record(STORAGE)).toBe(saved)
+    expect(console.pageErrors).toEqual([])
   })
 })

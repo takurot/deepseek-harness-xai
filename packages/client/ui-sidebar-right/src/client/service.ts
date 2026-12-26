@@ -124,6 +124,12 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
   const inventory = new SidebarTabInventory()
   const flashes = new Map<SessionId, SnapshotStore<SidebarRightFlash | undefined>>()
   const controller = new SidebarRightController(tabs, pin, host, { adopted, rooms, onScreen, openTabs: inventory.source, flashes })
+  const retire = (sessionId: SessionId, adoption: Adoption): void => {
+    adoption.unsubscribe()
+    if (adoption.store.getSnapshot().framePreference === undefined) return
+    applyFrame(adoption.store, false)
+    controller.tabDomain.sync(sessionId, adoption.store.getSnapshot().bySession[sessionId]?.layout)
+  }
   return {
     controller,
     forget: (sessionId) => {
@@ -142,8 +148,7 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
     measure: (sessionId, canSplitPane) => { rooms.set(sessionId, canSplitPane) },
     adopt(sessionId, store) {
       const previous = adopted.get(sessionId)
-      previous?.unsubscribe()
-      applyFrame(previous?.store, false)
+      if (previous !== undefined) retire(sessionId, previous)
       applyFrame(store, onScreen.getSnapshot() === sessionId)
       let hadSurface = false
       const sync = (): void => {
@@ -167,8 +172,9 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       adopted.set(sessionId, adoption)
       sync()
       return () => {
-        adoption.unsubscribe()
-        if (adopted.get(sessionId) === adoption) adopted.delete(sessionId)
+        if (adopted.get(sessionId) !== adoption) return
+        adopted.delete(sessionId)
+        retire(sessionId, adoption)
       }
     },
   }

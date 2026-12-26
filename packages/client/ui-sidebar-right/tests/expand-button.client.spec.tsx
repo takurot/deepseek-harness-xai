@@ -63,16 +63,14 @@ function mountButton(shortcuts: readonly ShortcutCatalogEntry[] = [], mobile = f
 }
 
 describe('ExpandButton', () => {
-  it('disables the control while frame ownership or available space prevents opening', () => {
+  it('opens the panel during startup and disables it when available space prevents showing', () => {
     const { instance, control, frame } = mountButton()
     act(() => { instance.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true) })
-    expect(control()?.disabled).toBe(true)
-    act(() => {
-      instance.actions.setExpanded(SESSION, true)
-      instance.actions.useFramePresentation(undefined, false, false)
-    })
     expect(control()?.disabled).toBe(false)
-    expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBeFalsy()
+    fireEvent.click(control()!)
+    expect(instance.getSnapshot().framePreference?.expanded).toBe(true)
+    act(() => { instance.actions.useFramePresentation(undefined, false, false) })
+    expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(true)
 
     act(() => {
       instance.actions.setExpanded(SESSION, true)

@@ -38,8 +38,10 @@ export function ExpandButton({ sessionId, useStore, actions, t, useShortcuts, us
   // surface on its own mount, and until then there is nothing expanded.
   const shortcut = useShortcuts(entries => entries.find(entry => entry.id === 'sidebar.right.toggle'))
   const expanded = useStore(state => state.bySession[sessionId]?.layout.expanded ?? false)
-  const pending = useStore(state => state.framePending === true)
-  const drawn = useFrameGeometry(frame => frame.rightPanel === undefined ? undefined : frame.rightPanelShown === true)
+  const drawn = useFrameGeometry(({ rightPanel, rightPanelShown }) => {
+    if (rightPanel === undefined) return undefined
+    return rightPanelShown === true || (rightPanel.expanded && rightPanel.mode === 'fullscreen')
+  })
   const open = drawn ?? expanded
   const blocked = !open && expanded
   if (open && !isMobileDevice()) return null
@@ -48,7 +50,7 @@ export function ExpandButton({ sessionId, useStore, actions, t, useShortcuts, us
       <Button
         size="sm"
         className={clsx(css.button, open && css.expanded)}
-        disabled={open || pending || blocked}
+        disabled={open || blocked}
         aria-label={t(blocked ? 'chrome.noRoom' : 'chrome.expandAria')}
         aria-keyshortcuts={shortcut?.aria}
         data-sidebar-right-expand

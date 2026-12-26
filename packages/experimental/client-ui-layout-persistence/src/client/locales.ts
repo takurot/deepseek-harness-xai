@@ -118,7 +118,7 @@ export const dictionaries = {
     unavailable: 'Dieses Plugin ist nicht geladen und kann daher derzeit nicht konfiguriert werden.',
     save: 'Speichern',
     saving: 'Speichern…',
-    saveFailed: 'Die Bereitstellung hat diese Werte nicht akzeptiert. Sie mussten sie korrigieren.',
+    saveFailed: 'Die Bereitstellung hat diese Werte abgelehnt. Ihre Eingaben können Sie weiterhin bearbeiten.',
   },
   ru: {
     title: 'Макет окна',

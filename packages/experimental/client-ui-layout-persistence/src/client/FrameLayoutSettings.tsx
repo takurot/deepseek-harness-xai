@@ -64,7 +64,7 @@ export function FrameLayoutSettings(props: FrameLayoutSettingsProps) {
       </div>)}
       <div>
         <label htmlFor="layout-minimum-width">{t('minPaneWidth')}</label>{' '}
-        <input id="layout-minimum-width" type="number" min={0} disabled={disabled} value={state.minPaneWidth.text}
+        <input id="layout-minimum-width" inputMode="decimal" disabled={disabled} value={state.minPaneWidth.text}
           aria-describedby="layout-minimum-width-hint" aria-invalid={state.minPaneWidth.invalid}
           onChange={(event) => { props.edit('minPaneWidth', event.currentTarget.value) }} />
         <p id="layout-minimum-width-hint">{t(state.minPaneWidth.invalid ? 'invalidNumber' : 'minPaneWidthHint')}</p>

@@ -1066,3 +1066,19 @@ it('lets only the current visible Session generation update frame presentation',
   geometry.set({ sidebar: 330, rightbar: null, rightPanel: geometry.getSnapshot().rightPanel })
   h.syncFramePresentation()
 })
+
+it('retires a projected guide occurrence when the Session store is replaced', () => {
+  const frameGeometry = createSnapshotStore<FrameGeometry>({
+    sidebar: 280, rightbar: null, rightPanel: { expanded: true, mode: 'push' },
+  })
+  const h = harness({ frameGeometry, setRightPanelPreference: () => {} })
+  h.show(SESSION)
+  const original = Object.values(h.layout().tabs)[0]!
+  const occurrence = h.controller.tabDomain.occurrence(SESSION, original)
+  const next = createSidebarRightStore(() => ({ kind: 'text', title: 'Next' })).create(SESSION)
+  h.adopt(SESSION, next)
+  const replacement = Object.values(next.getSnapshot().bySession[SESSION]!.layout.tabs)[0]!
+  expect(replacement.title).toBe('Next')
+  expect(occurrence.signal.aborted).toBe(true)
+  expect(h.controller.tabDomain.occurrence(SESSION, replacement).signal.aborted).toBe(false)
+})

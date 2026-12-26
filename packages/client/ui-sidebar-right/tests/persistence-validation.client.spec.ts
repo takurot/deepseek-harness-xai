@@ -280,6 +280,30 @@ it('replays a dock opening into its own Session when pending settings resolve to
 })
 
 
+it('restores a pending background dock opening when persistence turns off', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.useFramePresentation(undefined, true, true)
+  store.actions.openContent(session, { kind: 'text', contentId: 'background', title: 'Background' }, () => {})
+  store.actions.openContent(session, { kind: 'text', contentId: 'float', title: 'Float', destination: 'float' }, () => {})
+  expect(readSidebarLayout(session)!.layout.expanded).toBe(false)
+  store.actions.useFramePresentation(undefined)
+  expect(readSidebarLayout(session)!.layout.expanded).toBe(true)
+})
+
+it('reveals a floating tab docked during startup when persistence turns off', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  const open = vi.fn<(id: TabId) => void>()
+  store.actions.openContent(session, { kind: 'text', contentId: 'float', title: 'Float' }, open)
+  store.actions.floatTab(session, open.mock.calls[0]![0])
+  store.actions.setExpanded(session, false)
+  const [floating] = store.getSnapshot().bySession[session]!.layout.floats
+  store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
+  store.actions.unfloatPane(session, floating!)
+  expect(readSidebarLayout(session)!.layout.expanded).toBe(false)
+  store.actions.useFramePresentation(undefined)
+  expect(readSidebarLayout(session)!.layout.expanded).toBe(true)
+})
+
 it('uses the frame preference when a pending dock opening resolves to local mode', () => {
   const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
   store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)

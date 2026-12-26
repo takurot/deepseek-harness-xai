@@ -109,6 +109,26 @@ describe('frame layout persistence', () => {
     expect(geometry.getSnapshot()).toEqual({ sidebar: 320, rightbar: 440, rightPanel: collapsed })
   })
 
+  it('records an explicit dismissal when the width-only record matched the final presentation', async () => {
+    stored({ version: 1, sidebar: 320, rightbar: 440 })
+    const { geometry } = await bench()
+    const layout = geometry.getSnapshot()
+    geometry.set({ ...layout, rightPanel: { expanded: true, mode: 'push' } })
+    geometry.set({ ...layout, rightPanel: collapsed })
+    window.dispatchEvent(new Event('pagehide'))
+    expect(JSON.parse(localStorage.getItem(FRAME_LAYOUT_STORAGE_KEY)!)).toMatchObject({ rightPanel: collapsed })
+  })
+
+  it('remembers a dismissal during startup even when it returns to the provisional presentation', async () => {
+    stored({ version: 1, sidebar: 320, rightbar: 440, rightPanel: fullscreen })
+    const { geometry, publish } = await bench('loading')
+    const layout = geometry.getSnapshot()
+    geometry.set({ ...layout, rightPanel: { expanded: true, mode: 'push' } })
+    geometry.set({ ...layout, rightPanel: collapsed })
+    publish({})
+    expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: false, mode: 'fullscreen' })
+  })
+
   it('saves the last preference when the page is reloaded before the debounce', async () => {
     const { geometry, owner } = await bench()
     geometry.set({ sidebar: 320, rightbar: 440, rightPanel: fullscreen })
@@ -156,7 +176,8 @@ describe('frame layout persistence', () => {
   it('merges an early resize and expansion without replacing the saved manual mode', async () => {
     stored({ version: 1, sidebar: 320, rightbar: 440, rightPanel: { expanded: false, mode: 'fullscreen' } })
     const { geometry, publish } = await bench('loading')
-    geometry.set({ ...geometry.getSnapshot(), rightbar: 580, rightPanel: { expanded: true, mode: 'push' } })
+    geometry.set({ ...geometry.getSnapshot(), rightbar: 580 })
+    geometry.set({ ...geometry.getSnapshot(), rightPanel: { expanded: true, mode: 'push' } })
     publish({})
     expect(geometry.getSnapshot()).toEqual({ sidebar: 320, rightbar: 580, rightPanel: fullscreen })
   })
@@ -241,7 +262,7 @@ describe('frame layout persistence', () => {
   })
 
   it('does not rewrite the geometry it just restored', async () => {
-    stored({ version: 1, sidebar: 300, rightbar: 400 })
+    stored({ version: 1, sidebar: 300, rightbar: 400, rightPanel: collapsed })
     const { geometry } = await bench()
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     geometry.set({ sidebar: 320, rightbar: 400, rightPanel: collapsed })

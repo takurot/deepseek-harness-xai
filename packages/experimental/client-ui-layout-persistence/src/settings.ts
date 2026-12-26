@@ -18,6 +18,9 @@ export const DEFAULT_MIN_PANE_WIDTH = 264
 /** Initial right-panel states when no frame preference has been saved. */
 export const DEFAULT_RIGHT_PANEL_MODES = ['collapsed', 'expanded', 'fullscreen'] as const
 
+/** Keep the right panel collapsed when no preference is configured or saved. */
+export const DEFAULT_RIGHT_PANEL: LayoutPersistenceSettings['defaultRightPanel'] = 'collapsed'
+
 /** Durable section behind the `layout` settings namespace. */
 export interface LayoutPersistenceSettings {
   /** Storage mode; `off` neither restores nor saves. */

@@ -63,8 +63,8 @@ export interface SidebarRightState {
   frameManaged?: boolean
   /** The Host has yet to resolve which scope owns presentation. */
   framePending?: boolean
-  /** A dock edit opened content before the initial settings resolved. */
-  pendingDockOpen?: true
+  /** Session to expand if the initial settings read settles in off mode. */
+  pendingDockOpen?: string
 }
 
 /** A planner call, as the store needs it: state and a mint in, operations out. */
@@ -306,7 +306,7 @@ function affectsOnlyFloats(ops: readonly LayoutOp[], before: LayoutState, after:
  */
 function advance(
   draft: SidebarRightState, surface: SurfaceState, plan: SurfacePlan, seed: () => SidebarRightSeed,
-  reservation: GuideReservation | undefined, floatingOnly = false, opensContent = false,
+  reservation: GuideReservation | undefined, floatingOnly = false, openingSession?: string,
 ): SurfaceState {
   const background = draft.frameManaged === true && draft.framePreference === undefined
   const { layout, guide, counter, makeTab } = prepareLayout(surface, draft.framePreference, seed, reservation, !background)
@@ -315,12 +315,16 @@ function advance(
   if (planned.length === 0) return surface
   const after = replay(planningLayout, planned)
   const ops = draft.frameManaged === true ? planned.filter(op => !isPresentation(op)) : planned
-  const keepEmpty = background || draft.frameManaged === true && (floatingOnly || affectsOnlyFloats(ops, surface.layout, after))
+  const floatEdit = floatingOnly || draft.frameManaged === true && ops.length > 0 && affectsOnlyFloats(ops, surface.layout, after)
+  const keepEmpty = background || draft.frameManaged === true && floatEdit
   if (draft.framePending) {
-    if (!after.expanded) delete draft.pendingDockOpen
-    else if (opensContent && !keepEmpty) draft.pendingDockOpen = true
+    const dismissed = planned.some(op => op.type === 'setExpanded' && !op.expanded)
+    const lastTabClosed = !floatEdit && ops.some(op => op.type === 'closeTab')
+      && !dockPaneIds(after).some(id => getPane(after, id).tabs.length > 0)
+    if (dismissed || lastTabClosed) delete draft.pendingDockOpen
+    else if (openingSession !== undefined && !floatEdit && after.expanded) draft.pendingDockOpen = openingSession
   }
-  if (draft.framePreference !== undefined && (!draft.framePending || ops.length > 0 || !after.expanded)
+  if (draft.framePreference !== undefined && (!draft.framePending || openingSession !== undefined || ops.length > 0 || !after.expanded)
     && (after.expanded !== layout.expanded || after.mode !== layout.mode)) {
     draft.framePreference = { expanded: after.expanded, mode: after.mode }
   }
@@ -422,12 +426,11 @@ export function createSidebarRightStore(
         if (d.framePreference?.expanded !== preference?.expanded || d.framePreference?.mode !== preference?.mode) {
           d.framePreference = preference
         }
-        if (!pending && d.pendingDockOpen === true) {
+        const openingSession = d.pendingDockOpen
+        if (!pending && openingSession !== undefined) {
           delete d.pendingDockOpen
           if (!managed) {
-            for (const id of Object.keys(d.bySession)) {
-              d.bySession = seat(d, id, s => advance(d, s, state => planSetExpanded(state, true), seed, reservation))
-            }
+            d.bySession = seat(d, openingSession, s => advance(d, s, state => planSetExpanded(state, true), seed, reservation))
           }
         }
       },
@@ -435,10 +438,14 @@ export function createSidebarRightStore(
       // after a session switch sees the collapsed empty column rather than nothing.
       open: (d, sessionId: string) => { d.bySession = seat(d, sessionId, surface => surface) },
       setExpanded: (d, sessionId: string, expanded: boolean) => {
-        d.bySession = seat(d, sessionId, s => advance(d, s, state => planSetExpanded(state, expanded), seed, reservation))
+        d.bySession = seat(d, sessionId, s => advance(
+          d, s, state => planSetExpanded(state, expanded), seed, reservation, false, expanded ? sessionId : undefined,
+        ))
       },
       toggleExpanded: (d, sessionId: string) => {
-        d.bySession = seat(d, sessionId, s => advance(d, s, state => planSetExpanded(state, !state.expanded), seed, reservation))
+        d.bySession = seat(d, sessionId, s => advance(
+          d, s, state => planSetExpanded(state, !state.expanded), seed, reservation, false, sessionId,
+        ))
       },
       // Only Session-owned presentation belongs in dock history.
       setMode: (d, sessionId: string, mode: DockMode) => {
@@ -534,7 +541,7 @@ export function createSidebarRightStore(
           if (replace !== undefined && revealed === undefined) ops.push({ type: 'closeTab', tabId: replace })
           settled(planned.tabId)
           return ops
-        }, seed, reservation, intent.destination === 'float', true))
+        }, seed, reservation, intent.destination === 'float', sessionId))
       },
       // A page is never copied: the copy would sit beside it in the same pane.
       duplicateTab: (d, sessionId: string, tabId: TabId) => {
@@ -594,7 +601,7 @@ export function createSidebarRightStore(
           /* v8 ignore next -- a floating pane holds exactly one tab. */
           const ops = floated === undefined ? plan() : arriving(state, floated, activeDockPaneId(state), plan)
           return [...planSetExpanded(state, true), ...ops]
-        }, seed, reservation))
+        }, seed, reservation, false, sessionId))
       },
       moveFloat: (d, sessionId: string, paneId: PaneId, x: number, y: number) => {
         d.bySession = seat(d, sessionId, s => advance(d, s, () => [{ type: 'moveFloat', paneId, x, y }], seed, reservation, true))
