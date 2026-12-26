@@ -1,5 +1,5 @@
 /** Restore-once, save-on-change controller for the frame geometry. */
-import type { FrameGeometry, ILayout } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { FrameGeometry, ILayout, RightPanelPreference } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { LayoutPersistenceSettings } from '../settings.ts'
 import { FRAME_LAYOUT_STORAGE_KEY, readStoredGeometry, serializeGeometry } from './storage.ts'
 
@@ -8,8 +8,8 @@ const SAVE_DEBOUNCE_MS = 200
 
 /** Services the controller needs. */
 export interface FramePersistenceDeps {
-  /** The layout face supplying `frameGeometry` and `restoreFrameGeometry`. */
-  readonly layout: Pick<ILayout, 'frameGeometry' | 'restoreFrameGeometry'>
+  /** Observe layout preferences, restore a record, and set or release the frame presentation. */
+  readonly layout: Pick<ILayout, 'frameGeometry' | 'restoreFrameGeometry' | 'setRightPanelPreference'>
   /** @returns the storage, or undefined when unavailable. */
   readonly storage: () => Storage | undefined
   /** Report one diagnostic. */
@@ -17,20 +17,32 @@ export interface FramePersistenceDeps {
 }
 
 /**
- * Applies the saved geometry once, then writes each settled change. Mode `off`
- * stops both; geometry already in memory stays.
+ * Restores once and saves changes in local mode. Disabling preserves current
+ * widths and returns right-panel presentation to the Session.
  */
 export class FramePersistence {
   private mode: LayoutPersistenceSettings['framePersistence'] = 'off'
-  private minPaneWidth = 0
   private configured = false
-  private observing = false
+  private pending: RightPanelPreference | undefined
   private unsubscribe: (() => void) | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private lastSerialized: string | undefined
   private writeFailureReported = false
 
   constructor(private readonly deps: FramePersistenceDeps) {}
+
+  /** Keep early presentation actions in the frame while the settings request settles. */
+  prepare(): void {
+    if (this.configured || this.pending !== undefined) return
+    this.pending = { expanded: false, mode: 'push' }
+    this.deps.layout.setRightPanelPreference(this.pending)
+  }
+
+  /** Release the frame when its settings namespace disappears. */
+  unavailable(): void {
+    this.mode = 'off'
+    this.dispose()
+  }
 
   /**
    * Apply resolved settings. A `local` first configuration restores the saved
@@ -39,52 +51,72 @@ export class FramePersistence {
    */
   configure(settings: LayoutPersistenceSettings): void {
     const startup = !this.configured
+    const previousMode = this.mode
     this.configured = true
     this.mode = settings.framePersistence
-    this.minPaneWidth = settings.minPaneWidth
+    if (this.mode === previousMode && this.pending === undefined) return
     if (this.mode === 'off') {
-      this.cancelPending()
+      this.dispose()
       return
     }
-    if (startup) this.restore()
-    if (this.observing) return
-    this.observing = true
+    const current = this.deps.layout.frameGeometry.getSnapshot().rightPanel
+    const earlyChoice = this.pending !== undefined && current !== this.pending ? current : undefined
+    this.pending = undefined
+    const defaultPanel: RightPanelPreference = {
+      expanded: settings.defaultRightPanel !== 'collapsed',
+      mode: settings.defaultRightPanel === 'fullscreen' ? 'fullscreen' : 'push',
+    }
+    const restored = startup ? this.restore(settings.minPaneWidth, defaultPanel, earlyChoice) : false
+    if (!restored) this.deps.layout.setRightPanelPreference(earlyChoice ?? defaultPanel)
+    this.lastSerialized = earlyChoice === undefined ? serializeGeometry(this.deps.layout.frameGeometry.getSnapshot()) : undefined
     this.unsubscribe = this.deps.layout.frameGeometry.subscribe(() => { this.schedule() })
+    if (earlyChoice !== undefined) this.schedule()
   }
 
   /** Cancel the pending write and stop observing the layout. */
   dispose(): void {
     this.cancelPending()
+    if (this.unsubscribe === undefined && this.pending === undefined) return
     this.unsubscribe?.()
     this.unsubscribe = undefined
+    this.pending = undefined
+    this.deps.layout.setRightPanelPreference(undefined)
   }
 
-  private restore(): void {
+  /** Flush pending changes before a browser reload. */
+  flush(): void {
+    if (this.timer === undefined) return
+    this.cancelPending()
+    this.save()
+  }
+
+  private restore(minPaneWidth: number, defaultPanel: RightPanelPreference, earlyChoice: RightPanelPreference | undefined): boolean {
     const storage = this.deps.storage()
     if (storage === undefined) {
       this.deps.warn('frame layout persistence: local storage is unavailable; using the default layout')
-      return
+      return false
     }
     let stored
     try {
       stored = readStoredGeometry(storage)
     } catch (error: unknown) {
       this.deps.warn(`frame layout persistence: reading ${FRAME_LAYOUT_STORAGE_KEY} failed: ${describe(error)}`)
-      return
+      return false
     }
-    if (stored.kind === 'absent') return
+    if (stored.kind === 'absent') return false
     if (stored.kind === 'invalid') {
       const cleanup = this.removeKey(storage)
       this.deps.warn(`frame layout persistence: discarded ${FRAME_LAYOUT_STORAGE_KEY}: ${stored.reason}${cleanup}`)
-      return
+      return false
     }
-    const { sidebar, rightbar } = stored.geometry
+    const { sidebar, rightbar, rightPanel } = stored.geometry
     const geometry: FrameGeometry = {
-      sidebar: sidebar === 0 ? 0 : Math.max(sidebar, this.minPaneWidth),
-      rightbar: rightbar === null ? null : Math.max(rightbar, this.minPaneWidth),
+      sidebar: sidebar === 0 ? 0 : Math.max(sidebar, minPaneWidth),
+      rightbar: rightbar === null ? null : Math.max(rightbar, minPaneWidth),
+      rightPanel: earlyChoice ?? rightPanel ?? defaultPanel,
     }
     this.deps.layout.restoreFrameGeometry(geometry)
-    this.lastSerialized = serializeGeometry(this.deps.layout.frameGeometry.getSnapshot())
+    return true
   }
 
   /** @returns an empty string, or the diagnostic suffix naming why the record could not be removed. */
@@ -98,7 +130,6 @@ export class FramePersistence {
   }
 
   private schedule(): void {
-    if (this.mode === 'off') return
     this.cancelPending()
     this.timer = setTimeout(() => { this.save() }, SAVE_DEBOUNCE_MS)
   }

@@ -26,6 +26,7 @@
  * into the pane's own — the arriving tab closes and the pane's own is focused.
  * The kit plans none of this; it is decided here before its planners run.
  */
+import type { RightPanelPreference } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import { clearSidebarLayout, readSidebarLayout, writeSidebarLayout } from './persistence.ts'
 import type {
@@ -56,6 +57,8 @@ export interface SurfaceState {
  */
 export interface SidebarRightState {
   bySession: Record<string, SurfaceState>
+  /** Frame preference while this is the on-screen store in local mode. */
+  framePreference?: RightPanelPreference | undefined
 }
 
 /** A planner call, as the store needs it: state and a mint in, operations out. */
@@ -236,26 +239,54 @@ function arriving(state: LayoutState, tabId: TabId, toPaneId: PaneId, otherwise:
   return [{ type: 'closeTab', tabId }, { type: 'focusTab', tabId: existing }]
 }
 
+function displayedLayout(layout: LayoutState, preference: RightPanelPreference | undefined): LayoutState {
+  return preference === undefined ? layout : { ...layout, ...preference }
+}
+
 /**
- * Run one planner against a surface, settle what it left behind, and record the
- * whole intent as one history entry.
- * @param surface - the session's current surface.
- * @param plan - the kit planner to consult.
- * @param seed - the registered default page for an empty docked pane.
- * @returns the next surface, or the same one when the intent changes nothing.
+ * Adopt the default guide in the display projection while the effective dock is empty.
+ * The guide operations enter Session history only with a dock edit that acts on the projection.
  */
-function advance(surface: SurfaceState, plan: SurfacePlan, seed: () => SidebarRightSeed): SurfaceState {
+function prepareLayout(
+  surface: SurfaceState, preference: RightPanelPreference | undefined, seed: () => SidebarRightSeed,
+  guideSeed: (() => SidebarRightSeed) | undefined,
+) {
   const counter = counting(surface.minted)
   const makeTab = (id: TabId): TabRecord => seedRecord(id, seed)
-  const planned = plan(surface.layout, counter.mint, makeTab)
+  const layout = displayedLayout(surface.layout, preference)
+  const guide = guideSeed !== undefined && layout.expanded
+    ? planSettle(layout, counter.mint, id => seedRecord(id, guideSeed)) : []
+  return { layout: replay(layout, guide), guide, counter, makeTab }
+}
+
+function isFloatingTab(layout: LayoutState, tabId: TabId): boolean {
+  return layout.floats.some(id => getPane(layout, id).tabs.includes(tabId))
+}
+
+function isPresentation(op: LayoutOp): boolean {
+  return op.type === 'setExpanded' || op.type === 'setMode'
+}
+
+/**
+ * Plan against the displayed dock and record one settled dock edit. The optional frame
+ * preference consumes presentation operations before they can enter Session history.
+ */
+function advance(
+  draft: SidebarRightState, surface: SurfaceState, plan: SurfacePlan, seed: () => SidebarRightSeed,
+  guideSeed: (() => SidebarRightSeed) | undefined, floatingOnly = false,
+): SurfaceState {
+  const keepEmpty = floatingOnly && draft.framePreference !== undefined
+  const { layout, guide, counter, makeTab } = prepareLayout(surface, draft.framePreference, seed, keepEmpty ? undefined : guideSeed)
+  const planned = plan(layout, counter.mint, makeTab)
   if (planned.length === 0) return surface
-  // The settle planner reads the state the intent produces, so it is applied
-  // to a scratch copy first; the record then applies both parts once. The
-  // seed factory is withheld while the intent leaves the column collapsed:
-  // an empty collapsed column stays empty until the expansion that shows it.
-  const after = replay(surface.layout, planned)
-  const settled = planSettle(after, counter.mint, after.expanded ? makeTab : undefined)
-  const stepped = record(surface.history, surface.layout, [...planned, ...settled])
+  const after = replay(layout, planned)
+  const ops = draft.framePreference === undefined ? planned : planned.filter(op => !isPresentation(op))
+  if (draft.framePreference !== undefined && (after.expanded !== layout.expanded || after.mode !== layout.mode)) {
+    draft.framePreference = { expanded: after.expanded, mode: after.mode }
+  }
+  if (ops.length === 0) return surface
+  const settled = planSettle(after, counter.mint, after.expanded && !keepEmpty ? makeTab : undefined)
+  const stepped = record(surface.history, surface.layout, [...guide, ...ops, ...settled])
   return { layout: stepped.state, history: stepped.history, minted: counter.used() }
 }
 
@@ -271,12 +302,15 @@ function seat(
   next: (surface: SurfaceState) => SurfaceState,
 ): Record<string, SurfaceState> {
   const existing = state.bySession[sessionId]
-  const updated = next(existing ?? createSurface())
-  return updated === existing ? state.bySession : { ...state.bySession, [sessionId]: updated }
+  const initial = existing ?? createSurface()
+  const updated = next(initial)
+  if (updated === initial && (existing !== undefined || state.framePreference !== undefined)) return state.bySession
+  return { ...state.bySession, [sessionId]: updated }
 }
 
 /** Declared write set; each entry is one settled intent. */
 type SidebarRightActions = {
+  useFramePresentation: (draft: SidebarRightState, preference: RightPanelPreference | undefined) => void
   open: (draft: SidebarRightState, sessionId: string) => void
   setExpanded: (draft: SidebarRightState, sessionId: string, expanded: boolean) => void
   toggleExpanded: (draft: SidebarRightState, sessionId: string) => void
@@ -308,9 +342,21 @@ type HistoryStepper =
   (history: History, state: LayoutState) => { history: History; state: LayoutState } | undefined
 
 /** Step a surface through the history in one direction. */
-function stepped(surface: SurfaceState, step: HistoryStepper): SurfaceState {
-  const moved = step(surface.history, surface.layout)
-  return moved === undefined ? surface : { ...surface, layout: moved.state, history: moved.history }
+function stepped(draft: SidebarRightState, surface: SurfaceState, step: HistoryStepper): SurfaceState {
+  let { history, layout } = surface
+  while (true) {
+    const moved = step(history, layout)
+    if (moved === undefined) return surface
+    if (draft.framePreference === undefined) return { ...surface, layout: moved.state, history: moved.history }
+    const start = Math.min(history.cursor, moved.history.cursor)
+    const end = Math.max(history.cursor, moved.history.cursor)
+    const { expanded, mode } = surface.layout
+    layout = displayedLayout(moved.state, { expanded, mode })
+    history = moved.history
+    if (history.entries.slice(start, end).some(entry => entry.ops.some(op => !isPresentation(op)))) {
+      return { ...surface, layout, history }
+    }
+  }
 }
 
 /**
@@ -325,31 +371,35 @@ function stepped(surface: SurfaceState, step: HistoryStepper): SurfaceState {
 export function createSidebarRightStore(
   seed: () => SidebarRightSeed,
 ): EngineStoreHandle<SidebarRightState, SidebarRightActions> {
-  const handle = defineStore<SidebarRightState, SidebarRightActions>({
+  const define = (guideSeed?: () => SidebarRightSeed) => defineStore<SidebarRightState, SidebarRightActions>({
     init: (): SidebarRightState => ({ bySession: {} }),
     actions: {
+      useFramePresentation: (d, preference) => {
+        if (d.framePreference?.expanded !== preference?.expanded || d.framePreference?.mode !== preference?.mode) {
+          d.framePreference = preference
+        }
+      },
       // Materialize a session's surface without changing it, so the first read
       // after a session switch sees the collapsed empty column rather than nothing.
       open: (d, sessionId: string) => { d.bySession = seat(d, sessionId, surface => surface) },
       setExpanded: (d, sessionId: string, expanded: boolean) => {
-        d.bySession = seat(d, sessionId, s => advance(s, state => planSetExpanded(state, expanded), seed))
+        d.bySession = seat(d, sessionId, s => advance(d, s, state => planSetExpanded(state, expanded), seed, guideSeed))
       },
       toggleExpanded: (d, sessionId: string) => {
-        d.bySession = seat(d, sessionId, s => advance(s, state => planSetExpanded(state, !state.expanded), seed))
+        d.bySession = seat(d, sessionId, s => advance(d, s, state => planSetExpanded(state, !state.expanded), seed, guideSeed))
       },
-      // Switching presentation is recorded like any other change, so stepping
-      // back through the sequence puts the surface back the way it was drawn.
+      // Only Session-owned presentation belongs in dock history.
       setMode: (d, sessionId: string, mode: DockMode) => {
-        d.bySession = seat(d, sessionId, s => advance(s, state => planSetMode(state, mode), seed))
+        d.bySession = seat(d, sessionId, s => advance(d, s, state => planSetMode(state, mode), seed, guideSeed))
       },
       // `settled` reports the pane the split created, synchronously, because
       // actions return nothing; it is not called when nothing was split.
       splitPane: (d, sessionId: string, paneId?: PaneId, settled?: (paneId: PaneId) => void) => {
         d.bySession = seat(d, sessionId, (s) => {
-          const next = advance(s, (state, mint, makeTab) => dockPaneIds(state).length >= 2
+          const next = advance(d, s, (state, mint, makeTab) => dockPaneIds(state).length >= 2
             || getPane(state, paneId ?? activeDockPaneId(state)).tabs.length === 0
             ? []
-            : planSplitPane(state, mint, paneId, makeTab), seed)
+            : planSplitPane(state, mint, paneId, makeTab), seed, guideSeed)
           if (settled !== undefined && next !== s) {
             const before = new Set(dockPaneIds(s.layout))
             for (const id of dockPaneIds(next.layout)) {
@@ -365,7 +415,7 @@ export function createSidebarRightStore(
       // content replaces. `settled` reports the tab the planner landed on,
       // synchronously, because actions return nothing.
       openContent: (d, sessionId: string, intent, settled) => {
-        d.bySession = seat(d, sessionId, s => advance(s, (state, mint) => {
+        d.bySession = seat(d, sessionId, s => advance(d, s, (state, mint) => {
           if (intent.destination !== undefined) {
             const planned = planOpenIn(state, mint, intent, intent.destination)
             settled(planned.tabId)
@@ -432,12 +482,12 @@ export function createSidebarRightStore(
           if (replace !== undefined && revealed === undefined) ops.push({ type: 'closeTab', tabId: replace })
           settled(planned.tabId)
           return ops
-        }, seed))
+        }, seed, guideSeed, intent.destination === 'float'))
       },
       // A page is never copied: the copy would sit beside it in the same pane.
       duplicateTab: (d, sessionId: string, tabId: TabId) => {
-        d.bySession = seat(d, sessionId, s =>
-          advance(s, (state, mint) => pageKind(state, tabId) !== undefined ? [] : planDuplicateTab(state, mint, tabId).ops, seed))
+        d.bySession = seat(d, sessionId, s => advance(d, s, (state, mint) =>
+          pageKind(state, tabId) !== undefined ? [] : planDuplicateTab(state, mint, tabId).ops, seed, guideSeed))
       },
       // A tab already gone — closed twice by a racing callback and the user — is
       // left alone rather than handed to the kit, which refuses an unknown tab.
@@ -447,77 +497,105 @@ export function createSidebarRightStore(
       // together with the column, which stays empty until an expansion seeds
       // the then-current default page.
       closeTab: (d, sessionId: string, tabId: TabId) => {
-        d.bySession = seat(d, sessionId, s => advance(s, (state) => {
-          if (!canCloseTab(s, tabId)) return []
+        d.bySession = seat(d, sessionId, s => advance(d, s, (state) => {
+          if (!canCloseTab({ ...s, layout: state }, tabId)) return []
           if (!soleDockedTab(state, tabId)) return [{ type: 'closeTab', tabId }]
           // The collapse also leaves fullscreen: the reopened column shows only
           // the reseeded default page, which never earns the whole window.
           return [{ type: 'closeTab', tabId }, ...planSetMode(state, 'push'), ...planSetExpanded(state, false)]
-        }, seed))
+        }, seed, guideSeed, isFloatingTab(s.layout, tabId)))
       },
       focusTab: (d, sessionId: string, tabId: TabId) => {
-        d.bySession = seat(d, sessionId, s => advance(s, state => planFocusTab(state, tabId), seed))
+        d.bySession = seat(d, sessionId, s =>
+          advance(d, s, state => planFocusTab(state, tabId), seed, guideSeed, isFloatingTab(s.layout, tabId)))
       },
       focusPane: (d, sessionId: string, paneId: PaneId) => {
-        d.bySession = seat(d, sessionId, s => advance(s, state => planFocusPane(state, paneId), seed))
+        d.bySession = seat(d, sessionId, s =>
+          advance(d, s, state => planFocusPane(state, paneId), seed, guideSeed, s.layout.floats.includes(paneId)))
       },
       placeTab: (d, sessionId: string, tabId: TabId, toPaneId: PaneId, index: number) => {
         d.bySession = seat(d, sessionId, s =>
-          advance(s, state => arriving(state, tabId, toPaneId, () => planPlaceTab(state, tabId, toPaneId, index)), seed))
+          advance(d, s, state => arriving(state, tabId, toPaneId, () => planPlaceTab(state, tabId, toPaneId, index)), seed, guideSeed))
       },
       // Only a centre release lands in the target pane; an edge release makes a
       // new pane, where nothing can already be — and when the release drags a
       // pane's only tab to that pane's own edge, the default page backfills it.
       dropTab: (d, sessionId: string, tabId: TabId, paneId: PaneId, zone: DockZone) => {
-        d.bySession = seat(d, sessionId, s => advance(s, (state, mint, makeTab) => {
+        d.bySession = seat(d, sessionId, s => advance(d, s, (state, mint, makeTab) => {
           if (zone === 'top' || zone === 'bottom') return []
           if (zone !== 'center' && dockPaneIds(state).length >= 2) return []
           const plan = (): readonly LayoutOp[] => planDropTab(state, mint, tabId, paneId, zone, makeTab)
           return zone === 'center' ? arriving(state, tabId, paneId, plan) : plan()
-        }, seed))
+        }, seed, guideSeed))
       },
       floatTab: (d, sessionId: string, tabId: TabId, rect?: FloatRect) => {
         d.bySession = seat(d, sessionId, s =>
-          advance(s, (state, mint) => planFloatTab(state, mint, tabId, rect).ops, seed))
+          advance(d, s, (state, mint) => planFloatTab(state, mint, tabId, rect).ops, seed, guideSeed))
       },
       // A floating pane holds one tab; docking it back expands the column and
       // lands in the active docked pane, and only a page is subject to the
       // merge rule there.
       unfloatPane: (d, sessionId: string, paneId: PaneId) => {
-        d.bySession = seat(d, sessionId, s => advance(s, (state) => {
+        d.bySession = seat(d, sessionId, s => advance(d, s, (state) => {
           const floated = getPane(state, paneId).tabs[0]
           const plan = (): readonly LayoutOp[] => planUnfloatPane(state, paneId)
           /* v8 ignore next -- a floating pane holds exactly one tab. */
           const ops = floated === undefined ? plan() : arriving(state, floated, activeDockPaneId(state), plan)
           return [...planSetExpanded(state, true), ...ops]
-        }, seed))
+        }, seed, guideSeed))
       },
       moveFloat: (d, sessionId: string, paneId: PaneId, x: number, y: number) => {
-        d.bySession = seat(d, sessionId, s => advance(s, () => [{ type: 'moveFloat', paneId, x, y }], seed))
+        d.bySession = seat(d, sessionId, s => advance(d, s, () => [{ type: 'moveFloat', paneId, x, y }], seed, guideSeed, true))
       },
       resizeFloat: (d, sessionId: string, paneId: PaneId, rect: FloatRect) => {
-        d.bySession = seat(d, sessionId, s => advance(s, () => [{ type: 'resizeFloat', paneId, rect }], seed))
+        d.bySession = seat(d, sessionId, s => advance(d, s, () => [{ type: 'resizeFloat', paneId, rect }], seed, guideSeed, true))
       },
       resizeSplit: (d, sessionId: string, splitId: SplitId, sizes: readonly number[]) => {
-        d.bySession = seat(d, sessionId, s => advance(s, () => planResizeSplit(splitId, sizes, 0.2), seed))
+        d.bySession = seat(d, sessionId, s => advance(d, s, () => planResizeSplit(splitId, sizes, 0.2), seed, guideSeed))
       },
       undo: (d, sessionId: string) => {
-        d.bySession = seat(d, sessionId, s => stepped(s, stepBack))
+        d.bySession = seat(d, sessionId, s => stepped(d, s, stepBack))
       },
       redo: (d, sessionId: string) => {
-        d.bySession = seat(d, sessionId, s => stepped(s, stepForward))
+        d.bySession = seat(d, sessionId, s => stepped(d, s, stepForward))
       },
     },
   })
+  const handle = define()
   return { ...handle, create(scopeKey) {
-    const instance = handle.create(scopeKey)
-    if (scopeKey === undefined) return instance
+    if (scopeKey === undefined) return handle.create()
+    let displaySeed: SidebarRightSeed | undefined
+    const guideSeed = (): SidebarRightSeed => { displaySeed ??= seed(); return displaySeed }
+    const instance = define(guideSeed).create(scopeKey)
     const saved = readSidebarLayout(scopeKey)
     if (saved !== undefined) instance.store.set({ bySession: { [scopeKey]: saved } })
+    let persisted = saved
     instance.subscribe(() => {
       const surface = instance.getSnapshot().bySession[scopeKey]
-      if (surface !== undefined) writeSidebarLayout(scopeKey, surface)
+      if (surface === undefined || surface === persisted) return
+      if (surface.minted !== persisted?.minted) displaySeed = undefined
+      persisted = surface
+      writeSidebarLayout(scopeKey, surface)
     })
-    return { ...instance, clearPersisted: () => { clearSidebarLayout(scopeKey) } }
+    let lastRaw: SidebarRightState | undefined
+    let displayed: SidebarRightState
+    return {
+      ...instance,
+      getSnapshot() {
+        const raw = instance.getSnapshot()
+        if (raw === lastRaw) return displayed
+        const surface = raw.bySession[scopeKey]
+        lastRaw = raw
+        displayed = raw
+        if (surface === undefined && raw.framePreference === undefined) return displayed
+        const current = surface ?? createSurface()
+        const { layout, counter } = prepareLayout(current, raw.framePreference, seed, guideSeed)
+        if (current.layout !== layout) {
+          displayed = { ...raw, bySession: { ...raw.bySession, [scopeKey]: { ...current, layout, minted: counter.used() } } }
+        }
+        return displayed
+      },
+      clearPersisted: () => { clearSidebarLayout(scopeKey) },
+    }
   } }
 }

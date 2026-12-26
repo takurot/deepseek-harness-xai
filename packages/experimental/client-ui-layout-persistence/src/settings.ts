@@ -15,10 +15,15 @@ export const DEFAULT_FRAME_PERSISTENCE: FramePersistence = 'local'
 /** Smallest width in pixels a saved pane may restore to. */
 export const DEFAULT_MIN_PANE_WIDTH = 264
 
+/** Initial right-panel states when no frame preference has been saved. */
+export const DEFAULT_RIGHT_PANEL_MODES = ['collapsed', 'expanded', 'fullscreen'] as const
+
 /** Durable section behind the `layout` settings namespace. */
 export interface LayoutPersistenceSettings {
   /** Storage mode; `off` neither restores nor saves. */
   framePersistence: FramePersistence
   /** Floor in pixels applied to a nonzero saved width before the layout's own clamps. */
   minPaneWidth: number
+  /** Initial right panel before this browser has saved a preference. */
+  defaultRightPanel: typeof DEFAULT_RIGHT_PANEL_MODES[number]
 }

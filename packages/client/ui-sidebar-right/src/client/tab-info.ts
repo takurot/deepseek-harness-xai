@@ -13,6 +13,7 @@ export interface TabHookContext {
   readonly tabId: TabId
   readonly title: boolean
   readonly fullscreen: boolean
+  readonly expanded: boolean
   readonly active: boolean
   readonly signal: AbortSignal
   readonly actions: SidebarRightTabActions
@@ -28,7 +29,7 @@ export interface TabHookContext {
  */
 export const tabInfoFactory: SlotHookFactory<'sidebar.right.pane.tab', UseSidebarRightTabInfo> = (standard, context) => {
   const { sessionId } = standard
-  const { tabId, title, fullscreen, active, signal, actions, useStore, useTabNavigation, shortcuts } = context
+  const { tabId, title, fullscreen, expanded, active, signal, actions, useStore, useTabNavigation, shortcuts } = context
   return function useTabInfo() {
     const layout = useStore(state => state.bySession[sessionId]?.layout)
     const navigation = useTabNavigation(tabId)
@@ -39,18 +40,18 @@ export const tabInfoFactory: SlotHookFactory<'sidebar.right.pane.tab', UseSideba
       }
       const pane = findTabPane(layout, tabId)
       return {
-        sidebar: { expanded: layout.expanded, fullscreen },
+        sidebar: { expanded, fullscreen },
         panel: { id: pane.id, isFloating: pane.host === 'float' },
         tab: {
           ...tab,
-          visible: active && (pane.host === 'float' || (layout.expanded && (title || pane.activeTabId === tabId))),
+          visible: active && (pane.host === 'float' || (expanded && (title || pane.activeTabId === tabId))),
           navigation,
           signal,
           actions,
           refreshShortcut: shortcuts.find(row => row.id === 'page.refresh'),
         },
       }
-    }, [layout, navigation, tabId, title, fullscreen, active, signal, actions, shortcuts])
+    }, [layout, navigation, tabId, title, fullscreen, expanded, active, signal, actions, shortcuts])
   }
 }
 

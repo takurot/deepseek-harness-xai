@@ -1,3 +1,5 @@
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { FrameGeometry } from '@deepseek-ai/dsh-client-ui-layout/client'
 /**
  * What `ctx.sidebarRight` promises other plugins.
  *
@@ -1006,4 +1008,50 @@ describe('SidebarRightController — page uniqueness for a floating replacement'
     expect(Object.keys(h.layout().tabs)).toHaveLength(tabs)
     expect(h.controller.flashOf(SESSION).getSnapshot()).toBe(flashed)
   })
+})
+
+
+it('lets only the current visible Session generation update frame presentation', () => {
+  const geometry = createSnapshotStore<FrameGeometry>({ sidebar: 280, rightbar: null, rightPanel: { expanded: true, mode: 'push' } })
+  const h = harness({
+    frameGeometry: geometry,
+    setRightPanelPreference: (rightPanel) => { geometry.set({ ...geometry.getSnapshot(), rightPanel }) },
+  })
+  const other = 'other' as typeof SESSION
+  const second = h.store.create(other)
+  h.adopt(other, second)
+  h.show(SESSION)
+  expect(h.controller.isExpanded()).toBe(true)
+  const guideSignal = h.pin.mock.calls[0]![1]
+  h.instance.actions.setMode(SESSION, 'fullscreen')
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: true, mode: 'fullscreen' })
+
+  h.show(other)
+  expect(h.controller.isExpanded()).toBe(true)
+  expect(guideSignal.aborted).toBe(true)
+  h.instance.actions.setExpanded(SESSION, false)
+  h.instance.actions.setMode(SESSION, 'push')
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: true, mode: 'fullscreen' })
+
+  const current = h.store.create(other)
+  h.adopt(other, current)
+  second.actions.setExpanded(other, false)
+  expect(h.controller.isExpanded()).toBe(true)
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: true, mode: 'fullscreen' })
+  current.actions.setExpanded(other, false)
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: false, mode: 'fullscreen' })
+
+  h.show(undefined)
+  current.actions.setExpanded(other, true)
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: false, mode: 'fullscreen' })
+  h.show(SESSION)
+  expect(h.controller.isExpanded()).toBe(false)
+  geometry.set({ ...geometry.getSnapshot(), rightPanel: undefined })
+  h.syncFramePresentation()
+  expect(h.controller.isExpanded()).toBe(false)
+  geometry.set({ ...geometry.getSnapshot(), rightPanel: { expanded: true, mode: 'push' } })
+  h.syncFramePresentation()
+  expect(h.controller.isExpanded()).toBe(true)
+  h.show(undefined)
+  h.syncFramePresentation()
 })

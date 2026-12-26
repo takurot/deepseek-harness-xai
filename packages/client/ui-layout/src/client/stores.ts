@@ -3,15 +3,15 @@
  * The registration supplies a fresh store and binds its actions to ctx.layout.
  */
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
-import type { MainPanelId } from './service.ts'
+import type { MainPanelId, RightPanelPreference } from './service.ts'
 import {
   clampWidth, RIGHTBAR_DEFAULT_RATIO, RIGHTBAR_MAX_RATIO, RIGHTBAR_MIN,
   SIDEBAR_AUTO_COLLAPSE, SIDEBAR_DEFAULT, SIDEBAR_DRAWER_BREAKPOINT, SIDEBAR_MAX, SIDEBAR_MIN,
 } from './columns.ts'
 
 /**
- * Transient layout preferences. Responsive concessions never rewrite widths;
- * the right panel's expanded state belongs to its occupant.
+ * Frame preferences and effective presentation reports. Responsive concessions
+ * leave the saved width and manual presentation preferences intact.
  */
 type LayoutState = {
   panelInfo: {
@@ -31,13 +31,12 @@ type LayoutInfo = {
    * the frame and closing the panel preserve this preference.
    */
   rightbar: number | null
+  rightPanel: RightPanelPreference | undefined
   /**
    * Whether the right panel is drawn at all, in either presentation.
    *
-   * Derived chrome, not a source of truth: whether the right surface is
-   * expanded is a recorded fact owned by that surface, reported here so the
-   * frame can place the panel's resize handle. The occupant reports it; nothing
-   * else writes it.
+   * The occupant reports effective visibility so the frame can place the resize
+   * handle. The preferred presentation can remain expanded when space runs out.
    */
   rightbarShown: boolean
   /**
@@ -62,7 +61,8 @@ type LayoutActions = {
   toggleSidebar: (draft: LayoutState) => void
   setViewportWidth: (draft: LayoutState, width: number) => void
   setRightbar: (draft: LayoutState, px: number) => void
-  restoreFrame: (draft: LayoutState, sidebar: number, rightbar: number | null) => void
+  restoreFrame: (draft: LayoutState, sidebar: number, rightbar: number | null, rightPanel?: RightPanelPreference) => void
+  setRightPanelPreference: (draft: LayoutState, preference: RightPanelPreference | undefined) => void
   openRightbar: (draft: LayoutState, track: boolean, fullscreen: boolean) => void
   closeRightbar: (draft: LayoutState) => void
 }
@@ -89,6 +89,7 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         viewportWidth: window.innerWidth,
         narrowExpanded: false,
         rightbar: null,
+        rightPanel: undefined,
         rightbarShown: false,
         rightbarTrack: false,
         rightbarFullscreen: false,
@@ -131,17 +132,21 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         d.layoutInfo.rightbarInstant = false
         d.layoutInfo.rightbar = clampRightbar(px, d.layoutInfo.viewportWidth)
       },
-      restoreFrame: (d, sidebar: number, rightbar: number | null) => {
+      restoreFrame: (d, sidebar: number, rightbar: number | null, rightPanel?: RightPanelPreference) => {
         const info = d.layoutInfo
         info.sidebar = sidebar === 0 ? 0 : clampWidth(sidebar, SIDEBAR_MIN, SIDEBAR_MAX)
-        info.rightbar = rightbar === null ? null : clampRightbar(rightbar, info.viewportWidth)
+        info.rightbar = rightbar === null ? null : Math.max(rightbar, RIGHTBAR_MIN)
+        if (rightPanel !== undefined) info.rightPanel = rightPanel
         info.rightbarInstant = false
       },
+      setRightPanelPreference: (d, preference) => { d.layoutInfo.rightPanel = preference },
       openRightbar: (d, track: boolean, fullscreen: boolean) => {
         if (!d.layoutInfo.rightbarShown || d.layoutInfo.rightbarTrack !== track || d.layoutInfo.rightbarFullscreen !== fullscreen) {
           d.layoutInfo.rightbarInstant = d.layoutInfo.rightbarFullscreen && !fullscreen
         }
-        if (!d.layoutInfo.rightbarShown && d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) d.layoutInfo.narrowExpanded = false
+        if (d.layoutInfo.rightPanel === undefined && !d.layoutInfo.rightbarShown && d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) {
+          d.layoutInfo.narrowExpanded = false
+        }
         d.layoutInfo.rightbar ??= Math.max(RIGHTBAR_MIN, Math.round(d.layoutInfo.viewportWidth * RIGHTBAR_DEFAULT_RATIO))
         d.layoutInfo.rightbarShown = true
         d.layoutInfo.rightbarTrack = track

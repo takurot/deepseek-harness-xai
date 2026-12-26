@@ -55,11 +55,23 @@ describe('createLayoutStore', () => {
     expect(store.getSnapshot().layoutInfo.sidebar).toBe(restored)
   })
 
+  it('keeps the manually opened left sidebar when the frame right panel reports a responsive reopen', () => {
+    const { actions, getSnapshot } = createLayoutStore().create()
+    actions.setRightPanelPreference({ expanded: true, mode: 'push' })
+    actions.setViewportWidth(900)
+    actions.openRightbar(true, false)
+    actions.toggleSidebar()
+    actions.closeRightbar()
+    actions.openRightbar(true, false)
+    expect(getSnapshot().layoutInfo.narrowExpanded).toBe(true)
+  })
+
   it.each([
     [1920, 320, 320],
     [1920, null, null],
-    [1920, 10000, 1344],
-    [375, 10000, 300],
+    [1920, 10000, 10000],
+    [375, 660, 660],
+    [375, 120, 300],
   ])('restores right-panel preference in a %i px frame from %j to %j', (viewport, saved, restored) => {
     const { store, actions } = createLayoutStore().create()
     actions.openRightbar(false, true)

@@ -28,7 +28,7 @@ import { ThemePresenter } from './theme-presenter.ts'
 // OwnerShare contracts below are the render-side halves registrants compose
 // against; the frame components and the store factory are package-internal.
 export { LayoutController } from './service.ts'
-export type { FrameGeometry, ILayout, MainPanelId, PanelInfo } from './service.ts'
+export type { FrameGeometry, ILayout, MainPanelId, PanelInfo, RightPanelPreference } from './service.ts'
 
 /** Selector hook over root-scoped panel selection. */
 export type UsePanelInfo = SnapshotSelectorHook<PanelInfo>
@@ -79,12 +79,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      * mode and covers the viewport in fullscreen, retaining the wide-screen
      * column reservation underneath.
      *
-     * Whether the panel is shown, and whether it takes a track, is the
-     * occupant's own recorded business — it reports the composition of its
-     * expanded and presentation state through `ctx.layout`, and the frame sizes
-     * the track and places the resize handle from that. The expand control is
-     * not this column's: it is a button in the conversation header. The root
-     * occupant decides when to render its Session-bound content.
+     * The occupant reports effective visibility, track and fullscreen through
+     * `ctx.layout`. It uses the frame's manual preference when supplied and
+     * its Session presentation otherwise. The frame sizes the track and
+     * positions the resize handle. The conversation header supplies the expand
+     * control, and the occupant renders the Session-bound content.
      */
     'rightbar': { kind: 'single'; scope: 'root'; owner: RightbarOwnerProps }
     /**
@@ -188,9 +187,10 @@ export function apply(ctx: ClientContext): void {
     let geometry: FrameGeometry | undefined
     const frameGeometry: HostObservable<FrameGeometry> = {
       getSnapshot: () => {
-        const { sidebar, rightbar } = instance.getSnapshot().layoutInfo
-        if (geometry === undefined || !Object.is(geometry.sidebar, sidebar) || !Object.is(geometry.rightbar, rightbar)) {
-          geometry = { sidebar, rightbar }
+        const { sidebar, rightbar, rightPanel } = instance.getSnapshot().layoutInfo
+        if (geometry === undefined || !Object.is(geometry.sidebar, sidebar) || !Object.is(geometry.rightbar, rightbar)
+          || geometry.rightPanel !== rightPanel) {
+          geometry = rightPanel === undefined ? { sidebar, rightbar } : { sidebar, rightbar, rightPanel }
         }
         return geometry
       },

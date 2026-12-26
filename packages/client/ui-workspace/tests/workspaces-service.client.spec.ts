@@ -290,7 +290,7 @@ function bench(options: BenchOptions = {}) {
   const layout = new LayoutController({
     selectPanel: vi.fn(), retainMainPanels: vi.fn(),
     setSidebar: vi.fn(), toggleSidebar: vi.fn(), setViewportWidth: vi.fn(),
-    setRightbar: vi.fn(), restoreFrame: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(),
+    setRightbar: vi.fn(), restoreFrame: vi.fn(), setRightPanelPreference: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(),
   }, () => true, createSnapshotStore({ activePanelId: null }), createSnapshotStore({ sidebar: 280, rightbar: null }))
   const selectPanel = vi.spyOn(layout, 'selectPanel')
   ctx.provide('layout', layout)

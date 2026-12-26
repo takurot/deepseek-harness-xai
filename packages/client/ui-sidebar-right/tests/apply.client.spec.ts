@@ -70,6 +70,8 @@ async function boot(shortcuts: Partial<Shortcuts> = {}) {
   }
   const layout = {
     openRightbar: vi.fn(), closeRightbar: vi.fn(),
+    frameGeometry: createSnapshotStore({ sidebar: 280, rightbar: null }),
+    setRightPanelPreference: vi.fn(),
     panelInfo: createSnapshotStore<{ activePanelId: string | null }>({ activePanelId: null }),
   }
   const current = createSnapshotStore<{ key: SessionId | undefined }>({ key: undefined })

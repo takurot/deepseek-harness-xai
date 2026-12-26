@@ -110,3 +110,118 @@ it('does not persist a scope until the live store has a surface for it', () => {
   instance.actions.setExpanded(session, true)
   expect(readSidebarLayout(session)?.layout.expanded).toBe(true)
 })
+
+it('displays the frame presentation without overwriting the Session presentation', () => {
+  const seed = () => ({ kind: 'guide', title: 'Start' })
+  const store = createSidebarRightStore(seed)
+  const first = store.create(session)
+  const second = store.create('other')
+  first.actions.openContent(session, { kind: 'text', contentId: 'a', title: 'A' }, () => {})
+  second.actions.openContent('other', { kind: 'text', contentId: 'b', title: 'B' }, () => {})
+  second.actions.setExpanded('other', false)
+  const before = localStorage.getItem(key)
+  const fullscreen = { expanded: true, mode: 'fullscreen' } as const
+
+  first.actions.useFramePresentation(fullscreen)
+  second.actions.useFramePresentation(fullscreen)
+  const firstLayout = first.getSnapshot().bySession[session]!.layout
+  expect(first.getSnapshot().bySession[session]!.layout).toBe(firstLayout)
+  expect(firstLayout).toMatchObject(fullscreen)
+  expect(second.getSnapshot().bySession.other!.layout).toMatchObject(fullscreen)
+  expect(localStorage.getItem(key)).toBe(before)
+
+  first.actions.splitPane(session)
+  expect(createSidebarRightStore(seed).create(session).getSnapshot().bySession[session]!.layout).toMatchObject({
+    expanded: true, mode: 'push', rootId: first.getSnapshot().bySession[session]!.layout.rootId,
+  })
+
+  second.actions.useFramePresentation(undefined)
+  const secondLayout = second.getSnapshot().bySession.other!.layout
+  expect(secondLayout).toMatchObject({ expanded: false, mode: 'push' })
+  expect(Object.values(secondLayout.tabs).map(tab => tab.title)).toEqual(['B'])
+})
+
+it('retains redo across passive frame expansion of an empty Session', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.openContent(session, { kind: 'text', contentId: 'a', title: 'A' }, () => {})
+  store.actions.undo(session)
+  const before = localStorage.getItem(key)
+
+  store.actions.useFramePresentation({ expanded: true, mode: 'fullscreen' })
+  const tabs = () => Object.values(store.getSnapshot().bySession[session]!.layout.tabs).map(tab => tab.title)
+  expect(tabs()).toEqual(['Start'])
+  expect(localStorage.getItem(key)).toBe(before)
+  store.actions.redo(session)
+  expect(tabs()).toEqual(['A'])
+  expect(store.getSnapshot().bySession[session]!.layout.mode).toBe('fullscreen')
+  expect(readSidebarLayout(session)?.layout).toMatchObject({ expanded: false, mode: 'push' })
+  store.actions.undo(session)
+  expect(tabs()).toEqual(['Start'])
+})
+
+it('releases frame authority to the last legacy presentation even after the final docked tab closes', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  const opened = vi.fn()
+  store.actions.openContent(session, { kind: 'text', contentId: 'a', title: 'A' }, opened)
+  store.actions.setMode(session, 'fullscreen')
+  store.actions.useFramePresentation({ expanded: true, mode: 'push' })
+  store.actions.closeTab(session, opened.mock.calls[0]![0])
+  expect(store.getSnapshot().bySession[session]!.layout).toMatchObject({ expanded: false, mode: 'push' })
+  expect(readSidebarLayout(session)?.layout).toMatchObject({ expanded: true, mode: 'fullscreen' })
+
+  store.actions.useFramePresentation(undefined)
+  const legacy = store.getSnapshot().bySession[session]!.layout
+  expect(legacy).toMatchObject({ expanded: true, mode: 'fullscreen' })
+  expect(Object.values(legacy.tabs).map(tab => tab.title)).toEqual(['Start'])
+})
+
+it('keeps presentation-only changes out of a fresh Session layout', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.useFramePresentation({ expanded: false, mode: 'fullscreen' })
+  store.actions.setExpanded(session, true)
+  expect(localStorage.getItem(key)).toBeNull()
+  store.actions.setExpanded(session, false)
+
+  expect(store.getSnapshot().bySession[session]!.layout.expanded).toBe(false)
+  expect(localStorage.getItem(key)).toBeNull()
+})
+
+
+it('skips legacy presentation-only history while undoing and redoing dock edits in local mode', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.openContent(session, { kind: 'text', contentId: 'a', title: 'A' }, () => {})
+  store.actions.setMode(session, 'fullscreen')
+  store.actions.useFramePresentation({ expanded: true, mode: 'push' })
+  const tabs = () => Object.values(store.getSnapshot().bySession[session]!.layout.tabs).map(tab => tab.title)
+  store.actions.undo(session)
+  expect(tabs()).toEqual(['Start'])
+  store.actions.redo(session)
+  expect(tabs()).toEqual(['A'])
+  store.actions.useFramePresentation(undefined)
+  expect(store.getSnapshot().bySession[session]!.layout.mode).toBe('fullscreen')
+})
+
+it('keeps a projected dock guide out of a floating-panel move', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.openContent(session, { kind: 'text', contentId: 'floating', title: 'Float', destination: 'float' }, () => {})
+  store.actions.useFramePresentation({ expanded: true, mode: 'push' })
+  const float = store.getSnapshot().bySession[session]!.layout.floats[0]!
+  store.actions.moveFloat(session, float, 12, 34)
+
+  const saved = readSidebarLayout(session)!.layout
+  expect(saved.nodes[float]).toMatchObject({ rect: { x: 12, y: 34 } })
+  expect(Object.values(saved.tabs).map(tab => tab.title)).toEqual(['Float'])
+  expect(Object.values(store.getSnapshot().bySession[session]!.layout.tabs).map(tab => tab.title)).toEqual(['Float', 'Start'])
+})
+
+it('keeps the projected page identity when a new default is registered before a dock edit', () => {
+  let kind = 'files'
+  const store = createSidebarRightStore(() => ({ kind, title: kind })).create(session)
+  store.actions.useFramePresentation({ expanded: true, mode: 'push' })
+  const projected = Object.values(store.getSnapshot().bySession[session]!.layout.tabs)[0]!
+  kind = 'guide'
+  store.actions.splitPane(session)
+  const saved = readSidebarLayout(session)!.layout
+  expect(saved.tabs[projected.id]).toEqual(projected)
+  expect(Object.values(saved.tabs).map(tab => tab.kind)).toEqual(['files', 'guide'])
+})

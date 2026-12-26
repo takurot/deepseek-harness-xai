@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import {
-  DEFAULT_FRAME_PERSISTENCE, DEFAULT_MIN_PANE_WIDTH, FRAME_PERSISTENCE_MODES,
+  DEFAULT_FRAME_PERSISTENCE, DEFAULT_MIN_PANE_WIDTH, DEFAULT_RIGHT_PANEL_MODES, FRAME_PERSISTENCE_MODES,
   type LayoutPersistenceSettings,
 } from './settings.ts'
 
@@ -19,12 +19,15 @@ export interface Config {
   framePersistence: Volatile<LayoutPersistenceSettings['framePersistence']>
   /** Floor in pixels for a nonzero saved width. */
   minPaneWidth: Volatile<LayoutPersistenceSettings['minPaneWidth']>
+  /** Initial presentation for browsers with no saved right-panel preference. */
+  defaultRightPanel: Volatile<LayoutPersistenceSettings['defaultRightPanel']>
 }
 
 /** Live preferences projected to the browser. */
 export const Config = z.object({
   framePersistence: z.union([...FRAME_PERSISTENCE_MODES]).default(DEFAULT_FRAME_PERSISTENCE).volatile(),
   minPaneWidth: z.number().min(0).default(DEFAULT_MIN_PANE_WIDTH).volatile(),
+  defaultRightPanel: z.union([...DEFAULT_RIGHT_PANEL_MODES]).default('collapsed').volatile(),
 })
 
 /** Expose the fields through the configuration form projection.
