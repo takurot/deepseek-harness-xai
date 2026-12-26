@@ -16,6 +16,12 @@ export interface FramePersistenceDeps {
   readonly warn: (message: string) => void
 }
 
+interface EarlyEdits {
+  sidebar?: number
+  rightbar?: number | null
+  rightPanel?: Partial<RightPanelPreference>
+}
+
 /**
  * Restores once and saves changes in local mode. Disabling preserves current
  * widths and returns right-panel presentation to the Session.
@@ -23,10 +29,11 @@ export interface FramePersistenceDeps {
 export class FramePersistence {
   private mode: LayoutPersistenceSettings['framePersistence'] = 'off'
   private configured = false
-  private pending: RightPanelPreference | undefined
+  private pending: FrameGeometry | undefined
   private unsubscribe: (() => void) | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private lastSerialized: string | undefined
+  private lastObserved: string | undefined
   private writeFailureReported = false
 
   constructor(private readonly deps: FramePersistenceDeps) {}
@@ -34,8 +41,9 @@ export class FramePersistence {
   /** Keep early presentation actions in the frame while the settings request settles. */
   prepare(): void {
     if (this.configured || this.pending !== undefined) return
-    this.pending = { expanded: false, mode: 'push' }
-    this.deps.layout.setRightPanelPreference(this.pending)
+    const preference: RightPanelPreference = { expanded: false, mode: 'push' }
+    this.pending = { ...this.deps.layout.frameGeometry.getSnapshot(), rightPanel: preference }
+    this.deps.layout.setRightPanelPreference(preference, true)
   }
 
   /** Release the frame when its settings namespace disappears. */
@@ -59,18 +67,24 @@ export class FramePersistence {
       this.dispose()
       return
     }
-    const current = this.deps.layout.frameGeometry.getSnapshot().rightPanel
-    const earlyChoice = this.pending !== undefined && current !== this.pending ? current : undefined
+    const early = this.earlyEdits()
+    const earlyEdit = early.sidebar !== undefined || early.rightbar !== undefined || early.rightPanel !== undefined
     this.pending = undefined
     const defaultPanel: RightPanelPreference = {
       expanded: settings.defaultRightPanel !== 'collapsed',
       mode: settings.defaultRightPanel === 'fullscreen' ? 'fullscreen' : 'push',
     }
-    const restored = startup ? this.restore(settings.minPaneWidth, defaultPanel, earlyChoice) : false
-    if (!restored) this.deps.layout.setRightPanelPreference(earlyChoice ?? defaultPanel)
-    this.lastSerialized = earlyChoice === undefined ? serializeGeometry(this.deps.layout.frameGeometry.getSnapshot()) : undefined
-    this.unsubscribe = this.deps.layout.frameGeometry.subscribe(() => { this.schedule() })
-    if (earlyChoice !== undefined) this.schedule()
+    const restored = startup ? this.restore(settings.minPaneWidth, defaultPanel, early) : false
+    if (!restored) this.deps.layout.setRightPanelPreference({ ...defaultPanel, ...early.rightPanel })
+    this.lastObserved = serializeGeometry(this.deps.layout.frameGeometry.getSnapshot())
+    this.lastSerialized = restored && !earlyEdit ? this.lastObserved : undefined
+    this.unsubscribe = this.deps.layout.frameGeometry.subscribe(() => {
+      const observed = serializeGeometry(this.deps.layout.frameGeometry.getSnapshot())
+      if (observed === this.lastObserved) return
+      this.lastObserved = observed
+      this.schedule()
+    })
+    if (earlyEdit) this.schedule()
   }
 
   /** Cancel the pending write and stop observing the layout. */
@@ -90,7 +104,24 @@ export class FramePersistence {
     this.save()
   }
 
-  private restore(minPaneWidth: number, defaultPanel: RightPanelPreference, earlyChoice: RightPanelPreference | undefined): boolean {
+  private earlyEdits(): EarlyEdits {
+    const pending = this.pending
+    if (pending === undefined) return {}
+    const current = this.deps.layout.frameGeometry.getSnapshot()
+    const rightPanel: Partial<RightPanelPreference> = {
+      ...current.rightPanel?.expanded === pending.rightPanel?.expanded || current.rightPanel === undefined
+        ? {} : { expanded: current.rightPanel.expanded },
+      ...current.rightPanel?.mode === pending.rightPanel?.mode || current.rightPanel === undefined
+        ? {} : { mode: current.rightPanel.mode },
+    }
+    return {
+      ...current.sidebar === pending.sidebar ? {} : { sidebar: current.sidebar },
+      ...current.rightbar === pending.rightbar ? {} : { rightbar: current.rightbar },
+      ...Object.keys(rightPanel).length === 0 ? {} : { rightPanel },
+    }
+  }
+
+  private restore(minPaneWidth: number, defaultPanel: RightPanelPreference, early: EarlyEdits): boolean {
     const storage = this.deps.storage()
     if (storage === undefined) {
       this.deps.warn('frame layout persistence: local storage is unavailable; using the default layout')
@@ -111,9 +142,9 @@ export class FramePersistence {
     }
     const { sidebar, rightbar, rightPanel } = stored.geometry
     const geometry: FrameGeometry = {
-      sidebar: sidebar === 0 ? 0 : Math.max(sidebar, minPaneWidth),
-      rightbar: rightbar === null ? null : Math.max(rightbar, minPaneWidth),
-      rightPanel: earlyChoice ?? rightPanel ?? defaultPanel,
+      sidebar: early.sidebar ?? (sidebar === 0 ? 0 : Math.max(sidebar, minPaneWidth)),
+      rightbar: early.rightbar === undefined ? (rightbar === null ? null : Math.max(rightbar, minPaneWidth)) : early.rightbar,
+      rightPanel: { ...rightPanel ?? defaultPanel, ...early.rightPanel },
     }
     this.deps.layout.restoreFrameGeometry(geometry)
     return true

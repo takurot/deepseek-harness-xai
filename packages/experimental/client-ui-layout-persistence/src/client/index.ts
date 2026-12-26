@@ -23,6 +23,7 @@ export const inject = ['layout', 'configForms', 'locale', 'slots']
  */
 export function apply(ctx: Context): void {
   const form = ctx.configForms.get<LayoutPersistenceSettings>(LAYOUT_SETTINGS_NAMESPACE)
+  const mirror = ctx.configForms.describe()
   const locale = 'settings.frameLayout'
   ctx.effect(() => ctx.locale.register(locale, dictionaries))
   const editor = createLayoutSettingsForm(form)
@@ -38,11 +39,13 @@ export function apply(ctx: Context): void {
   })
   const sync = (): void => {
     const snapshot = form.getSnapshot()
-    if (snapshot.status === 'loading') persistence.prepare()
+    const described = mirror.getSnapshot()
+    if (snapshot.status === 'loading' && described.view === undefined && described.error === null) persistence.prepare()
     else if (snapshot.status === 'ready' && snapshot.value !== undefined) persistence.configure(snapshot.value)
     else persistence.unavailable()
   }
   ctx.effect(() => form.subscribe(sync))
+  ctx.effect(() => mirror.subscribe(sync))
   ctx.effect(() => {
     const flush = (): void => { persistence.flush() }
     globalThis.addEventListener('pagehide', flush)

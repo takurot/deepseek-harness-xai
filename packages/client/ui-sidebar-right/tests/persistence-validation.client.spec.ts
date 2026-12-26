@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** Saved layouts reject invalid structures and references before either rendering or inventory publication. */
 import { afterEach, expect, it, vi } from 'vitest'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
 import { createSurface, createSidebarRightStore } from '../src/client/stores.ts'
 import { readSidebarLayout, writeSidebarLayout, clearSidebarLayout, sidebarPersistence } from '../src/client/persistence.ts'
 import { SidebarTabInventory } from '../src/client/tab-inventory.ts'
@@ -161,7 +162,7 @@ it('retains redo across passive frame expansion of an empty Session', () => {
 
 it('releases frame authority to the last legacy presentation even after the final docked tab closes', () => {
   const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
-  const opened = vi.fn()
+  const opened = vi.fn<(id: TabId) => void>()
   store.actions.openContent(session, { kind: 'text', contentId: 'a', title: 'A' }, opened)
   store.actions.setMode(session, 'fullscreen')
   store.actions.useFramePresentation({ expanded: true, mode: 'push' })
@@ -224,4 +225,96 @@ it('keeps the projected page identity when a new default is registered before a 
   const saved = readSidebarLayout(session)!.layout
   expect(saved.tabs[projected.id]).toEqual(projected)
   expect(Object.values(saved.tabs).map(tab => tab.kind)).toEqual(['files', 'guide'])
+})
+
+it('keeps the displayed guide identity and floating focus when opening a new float', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.useFramePresentation({ expanded: true, mode: 'push' })
+  const before = Object.values(store.getSnapshot().bySession[session]!.layout.tabs)[0]!
+  const opened = vi.fn<(id: TabId) => void>()
+  store.actions.openContent(session, { kind: 'text', contentId: 'floating', title: 'Float', destination: 'float' }, opened)
+  const layout = store.getSnapshot().bySession[session]!.layout
+  expect(layout.tabs[before.id]).toEqual(before)
+  expect(opened.mock.calls[0]![0]).not.toBe(before.id)
+  expect(layout.activePaneId).toBe(layout.floats[0])
+  expect(readSidebarLayout(session)!.layout.tabs[before.id]).toBeUndefined()
+  store.actions.openContent(session, { kind: 'text', contentId: 'floating', title: 'Float' }, () => {})
+  store.actions.openContent(session, {
+    kind: 'text', contentId: 'replacement', title: 'Replacement', replaceTab: opened.mock.calls[0]![0],
+  }, () => {})
+  expect(readSidebarLayout(session)!.layout.tabs[before.id]).toBeUndefined()
+  expect(Object.values(readSidebarLayout(session)!.layout.tabs).map(tab => tab.title)).toEqual(['Replacement'])
+})
+
+it('keeps background operations from overwriting legacy presentation in local mode', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.useFramePresentation(undefined, true)
+  store.actions.openContent(session, { kind: 'text', contentId: 'background', title: 'Background' }, () => {})
+  expect(readSidebarLayout(session)!.layout).toMatchObject({ expanded: false, mode: 'push' })
+  expect(store.getSnapshot().bySession[session]!.layout.expanded).toBe(false)
+  expect(Object.values(readSidebarLayout(session)!.layout.tabs).map(tab => tab.title)).toEqual(['Background'])
+})
+
+it('picks a new default after a transient guide is hidden', () => {
+  let kind = 'files'
+  const store = createSidebarRightStore(() => ({ kind, title: kind })).create(session)
+  const show = (): void => { store.actions.useFramePresentation({ expanded: true, mode: 'push' }) }
+  show()
+  expect(Object.values(store.getSnapshot().bySession[session]!.layout.tabs)[0]!.kind).toBe('files')
+  store.actions.setExpanded(session, false)
+  store.getSnapshot()
+  kind = 'guide'
+  show()
+  expect(Object.values(store.getSnapshot().bySession[session]!.layout.tabs)[0]!.kind).toBe('guide')
+})
+
+
+it('replays a dock opening into its own Session when pending settings resolve to off', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
+  store.actions.openContent(session, { kind: 'text', contentId: 'early', title: 'Early' }, () => {})
+  expect(readSidebarLayout(session)!.layout.expanded).toBe(false)
+  store.actions.useFramePresentation(undefined, false, false)
+  expect(readSidebarLayout(session)!.layout.expanded).toBe(true)
+  expect(Object.values(readSidebarLayout(session)!.layout.tabs).map(tab => tab.title)).toEqual(['Early'])
+})
+
+
+it('uses the frame preference when a pending dock opening resolves to local mode', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
+  store.actions.openContent(session, { kind: 'text', contentId: 'early', title: 'Early' }, () => {})
+  const { framePreference } = store.getSnapshot()
+  expect(framePreference?.expanded).toBe(true)
+  store.actions.useFramePresentation(framePreference, true, false)
+  expect(store.getSnapshot().bySession[session]!.layout.expanded).toBe(true)
+  expect(readSidebarLayout(session)!.layout.expanded).toBe(false)
+})
+
+
+it('keeps pending dock intent per Session and cancels the open if the content is closed', () => {
+  const handle = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' }))
+  const first = handle.create(session)
+  const second = handle.create('other')
+  first.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true)
+  const open = vi.fn<(id: TabId) => void>()
+  first.actions.openContent(session, { kind: 'text', contentId: 'a', title: 'A' }, open)
+  second.actions.useFramePresentation(first.getSnapshot().framePreference, true, true)
+  second.actions.openContent('other', { kind: 'text', contentId: 'b', title: 'B' }, () => {})
+  first.actions.closeTab(session, open.mock.calls[0]![0])
+  first.actions.useFramePresentation(undefined)
+  second.actions.useFramePresentation(undefined)
+  expect(first.getSnapshot().bySession[session]!.layout.expanded).toBe(false)
+  expect(second.getSnapshot().bySession.other!.layout.expanded).toBe(true)
+})
+
+it('does not recycle a transient guide ID after collapse', () => {
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session)
+  store.actions.useFramePresentation({ expanded: true, mode: 'push' })
+  const guideId = Object.values(store.getSnapshot().bySession[session]!.layout.tabs)[0]!.id
+  store.actions.setExpanded(session, false)
+  store.getSnapshot()
+  const open = vi.fn<(id: TabId) => void>()
+  store.actions.openContent(session, { kind: 'text', contentId: 'a', title: 'A' }, open)
+  expect(open.mock.calls[0]![0]).not.toBe(guideId)
 })

@@ -187,10 +187,18 @@ export function apply(ctx: ClientContext): void {
     let geometry: FrameGeometry | undefined
     const frameGeometry: HostObservable<FrameGeometry> = {
       getSnapshot: () => {
-        const { sidebar, rightbar, rightPanel } = instance.getSnapshot().layoutInfo
+        const { sidebar, rightbar, rightPanel, rightPanelPending, rightbarShown } = instance.getSnapshot().layoutInfo
+        const rightPanelShown = rightPanel !== undefined && rightbarShown
         if (geometry === undefined || !Object.is(geometry.sidebar, sidebar) || !Object.is(geometry.rightbar, rightbar)
-          || geometry.rightPanel !== rightPanel) {
-          geometry = rightPanel === undefined ? { sidebar, rightbar } : { sidebar, rightbar, rightPanel }
+          || geometry.rightPanel !== rightPanel || (geometry.rightPanelPending === true) !== rightPanelPending
+          || (geometry.rightPanelShown === true) !== rightPanelShown) {
+          geometry = {
+            sidebar,
+            rightbar,
+            ...rightPanel === undefined ? {} : { rightPanel },
+            ...rightPanelPending ? { rightPanelPending: true } : {},
+            ...rightPanelShown ? { rightPanelShown: true } : {},
+          }
         }
         return geometry
       },

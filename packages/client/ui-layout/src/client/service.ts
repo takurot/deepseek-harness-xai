@@ -37,6 +37,10 @@ export interface FrameGeometry {
   readonly rightbar: number | null
   /** Frame-wide right-panel preference when the optional persistence plugin is enabled. */
   readonly rightPanel?: RightPanelPreference | undefined
+  /** Initial settings read is still deciding which scope owns presentation. */
+  readonly rightPanelPending?: true
+  /** The occupant currently renders the frame-owned panel. */
+  readonly rightPanelShown?: true
 }
 
 /** The layout store's bound action set (framework-baked, draft params peeled). */
@@ -58,8 +62,9 @@ export interface ILayout {
   /**
    * Set the manual right-panel preference independently of its rendered presentation.
    * @param preference - the frame-wide preference, or undefined to use Session presentation.
+   * @param pending - whether the initial settings read is still resolving.
    */
-  setRightPanelPreference(preference: RightPanelPreference | undefined): void
+  setRightPanelPreference(preference: RightPanelPreference | undefined, pending?: boolean): void
   /**
    * Select a global central panel without changing the current Session.
    * @param panelId - registered main key, or null to show the Conversation.
@@ -108,8 +113,8 @@ export class LayoutController implements ILayout {
   }
 
   /** Set or release the frame-wide right-panel preference. */
-  setRightPanelPreference(preference: RightPanelPreference | undefined): void {
-    this.panels.setRightPanelPreference(preference)
+  setRightPanelPreference(preference: RightPanelPreference | undefined, pending?: boolean): void {
+    this.panels.setRightPanelPreference(preference, pending)
   }
 
   /** Select a global panel or return to the Conversation. */

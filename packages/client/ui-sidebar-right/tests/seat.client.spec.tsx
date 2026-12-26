@@ -729,6 +729,23 @@ describe('RightbarSeat presentation', () => {
     expect(h.instance.getSnapshot()).toBe(stored)
   })
 
+  it('allows dismissal but defers manual fullscreen while layout settings are pending', async () => {
+    const h = await mountSeat()
+    act(() => {
+      h.frame.frameGeometry.set({ sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true })
+    })
+    h.open()
+    const target = h.controller.commandTarget()
+    if (target === undefined) throw new Error('expected a dock command target')
+    expect(element(h.view.container, '[data-sidebar-right-mode]')).toHaveProperty('disabled', true)
+    act(() => { h.controller.toggleFullscreen(target) })
+    expect(h.layout().mode).toBe('push')
+    h.view.update({ width: 0, viewportWidth: 700, canShow: false })
+    expect(element(h.view.container, '[data-sidebar-right-mode]')).toHaveProperty('disabled', false)
+    fireEvent.click(element(h.view.container, '[data-sidebar-right-mode]'))
+    expect(h.layout().expanded).toBe(false)
+  })
+
   it('uses available space without replacing an expanded frame preference', async () => {
     const h = await mountSeat(1440, true, 0, false, false, { expanded: true, mode: 'push' })
     const shown = () => h.view.container.querySelector('[data-sidebar-right-open]')

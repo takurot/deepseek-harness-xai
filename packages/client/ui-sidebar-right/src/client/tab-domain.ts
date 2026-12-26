@@ -205,7 +205,7 @@ export class TabDomain {
         openTab: (kind, options = {}) => {
           navigator.openTabIn(sessionId, kind, { ...place(options), params: options.params })
         },
-        close: () => { navigator.closeIn(sessionId, tabId) },
+        close: () => { if (!controller.signal.aborted) navigator.closeIn(sessionId, tabId) },
       },
     }
     this.session(sessionId).set(tabId, held)

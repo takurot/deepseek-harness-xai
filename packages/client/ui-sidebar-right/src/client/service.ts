@@ -103,12 +103,23 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
   const rooms = new Map<SessionId, RoomRule>()
   const onScreen = createSnapshotStore<SessionId | undefined>(undefined)
   const frame = host.frame
-  const applyFrame = (store: SidebarRightSurfaceStore | undefined): void => {
-    store?.actions.useFramePresentation(frame?.frameGeometry.getSnapshot().rightPanel)
+  const applyFrame = (store: SidebarRightSurfaceStore | undefined, active: boolean): void => {
+    const geometry = frame?.frameGeometry.getSnapshot()
+    const preference = geometry?.rightPanel
+    store?.actions.useFramePresentation(active ? preference : undefined, preference !== undefined, geometry?.rightPanelPending)
   }
+  let previousGeometry = frame?.frameGeometry.getSnapshot()
   const syncFramePresentation = (): void => {
+    const geometry = frame?.frameGeometry.getSnapshot()
+    const previous = previousGeometry
+    previousGeometry = geometry
+    if (previous?.rightPanel === geometry?.rightPanel && previous?.rightPanelPending === geometry?.rightPanelPending) return
     const current = onScreen.getSnapshot()
-    if (current !== undefined) applyFrame(adopted.get(current)?.store)
+    if (Boolean(previous?.rightPanel) === Boolean(geometry?.rightPanel) && previous?.rightPanelPending === geometry?.rightPanelPending) {
+      if (current !== undefined) applyFrame(adopted.get(current)?.store, true)
+      return
+    }
+    for (const [sessionId, { store }] of adopted) applyFrame(store, sessionId === current)
   }
   const inventory = new SidebarTabInventory()
   const flashes = new Map<SessionId, SnapshotStore<SidebarRightFlash | undefined>>()
@@ -123,17 +134,17 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
     show: (sessionId) => {
       const previous = onScreen.getSnapshot()
       if (previous === sessionId) return
-      if (sessionId !== undefined) applyFrame(adopted.get(sessionId)?.store)
+      if (sessionId !== undefined) applyFrame(adopted.get(sessionId)?.store, true)
       onScreen.set(sessionId)
-      if (previous !== undefined) adopted.get(previous)?.store.actions.useFramePresentation(undefined)
+      if (previous !== undefined) applyFrame(adopted.get(previous)?.store, false)
     },
     syncFramePresentation,
     measure: (sessionId, canSplitPane) => { rooms.set(sessionId, canSplitPane) },
     adopt(sessionId, store) {
       const previous = adopted.get(sessionId)
       previous?.unsubscribe()
-      previous?.store.actions.useFramePresentation(undefined)
-      if (onScreen.getSnapshot() === sessionId) applyFrame(store)
+      applyFrame(previous?.store, false)
+      applyFrame(store, onScreen.getSnapshot() === sessionId)
       let hadSurface = false
       const sync = (): void => {
         const snapshot = store.getSnapshot()
@@ -145,9 +156,10 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
         const preference = snapshot.framePreference
         if (frame !== undefined && preference !== undefined
           && onScreen.getSnapshot() === sessionId && adopted.get(sessionId) === adoption) {
-          const current = frame.frameGeometry.getSnapshot().rightPanel
+          const geometry = frame.frameGeometry.getSnapshot()
+          const current = geometry.rightPanel
           if (current !== undefined && (current.expanded !== preference.expanded || current.mode !== preference.mode)) {
-            frame.setRightPanelPreference(preference)
+            frame.setRightPanelPreference(preference, geometry.rightPanelPending === true)
           }
         }
       }
@@ -820,6 +832,7 @@ export class SidebarRightController implements ISidebarRight {
     if (!this.isTargetCurrent(target) || target.host === 'float' || !this.isExpanded()) return
     const { sessionId, actions } = this.require()
     const autoFullscreen = this.host.autoFullscreen()
+    if (!autoFullscreen && this.host.frame?.frameGeometry.getSnapshot().rightPanelPending === true) return
     const fullscreen = autoFullscreen || this.mountedSurface()?.layout.mode === 'fullscreen'
     if (fullscreen && autoFullscreen) actions.setExpanded(sessionId, false)
     actions.setMode(sessionId, fullscreen ? 'push' : 'fullscreen')

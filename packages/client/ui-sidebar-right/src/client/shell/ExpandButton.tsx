@@ -1,3 +1,4 @@
+import type { FrameGeometry } from '@deepseek-ai/dsh-client-ui-layout/client'
 /**
  * The way into a hidden panel: one button in the conversation header's corner
  * seat, visible only while the panel is collapsed.
@@ -29,22 +30,26 @@ export type ExpandButtonProps =
   & PropsRuntime<'conversation.session.header.corner'>
   & PropsStore<ReturnType<typeof createSidebarRightStore>>
   & PropsLocale<'sidebarRight'>
-  & InjectFace<{ hooks: { shortcuts: HostObservable<readonly ShortcutCatalogEntry[]> } }>
+  & InjectFace<{ hooks: { shortcuts: HostObservable<readonly ShortcutCatalogEntry[]>; frameGeometry: HostObservable<FrameGeometry> } }>
 
 /** Opens a collapsed panel; when expanded, hides and disables on mobile devices and renders nothing on desktop devices. */
-export function ExpandButton({ sessionId, useStore, actions, t, useShortcuts }: ExpandButtonProps): ReactNode {
+export function ExpandButton({ sessionId, useStore, actions, t, useShortcuts, useFrameGeometry }: ExpandButtonProps): ReactNode {
   // A session with no surface yet is collapsed: the panel seat materializes the
   // surface on its own mount, and until then there is nothing expanded.
   const shortcut = useShortcuts(entries => entries.find(entry => entry.id === 'sidebar.right.toggle'))
   const expanded = useStore(state => state.bySession[sessionId]?.layout.expanded ?? false)
-  if (expanded && !isMobileDevice()) return null
+  const pending = useStore(state => state.framePending === true)
+  const drawn = useFrameGeometry(frame => frame.rightPanel === undefined ? undefined : frame.rightPanelShown === true)
+  const open = drawn ?? expanded
+  const blocked = !open && expanded
+  if (open && !isMobileDevice()) return null
   return (
-    <Tooltip label={t('chrome.expand')} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} disabled={expanded}>
+    <Tooltip label={t(blocked ? 'chrome.noRoom' : 'chrome.expand')} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} disabled={open}>
       <Button
         size="sm"
-        className={clsx(css.button, expanded && css.expanded)}
-        disabled={expanded}
-        aria-label={t('chrome.expandAria')}
+        className={clsx(css.button, open && css.expanded)}
+        disabled={open || pending || blocked}
+        aria-label={t(blocked ? 'chrome.noRoom' : 'chrome.expandAria')}
         aria-keyshortcuts={shortcut?.aria}
         data-sidebar-right-expand
         onClick={() => { actions.setExpanded(sessionId, true) }}

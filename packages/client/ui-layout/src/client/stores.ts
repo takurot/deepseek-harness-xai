@@ -32,6 +32,7 @@ type LayoutInfo = {
    */
   rightbar: number | null
   rightPanel: RightPanelPreference | undefined
+  rightPanelPending: boolean
   /**
    * Whether the right panel is drawn at all, in either presentation.
    *
@@ -62,7 +63,7 @@ type LayoutActions = {
   setViewportWidth: (draft: LayoutState, width: number) => void
   setRightbar: (draft: LayoutState, px: number) => void
   restoreFrame: (draft: LayoutState, sidebar: number, rightbar: number | null, rightPanel?: RightPanelPreference) => void
-  setRightPanelPreference: (draft: LayoutState, preference: RightPanelPreference | undefined) => void
+  setRightPanelPreference: (draft: LayoutState, preference: RightPanelPreference | undefined, pending?: boolean) => void
   openRightbar: (draft: LayoutState, track: boolean, fullscreen: boolean) => void
   closeRightbar: (draft: LayoutState) => void
 }
@@ -90,6 +91,7 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         narrowExpanded: false,
         rightbar: null,
         rightPanel: undefined,
+        rightPanelPending: false,
         rightbarShown: false,
         rightbarTrack: false,
         rightbarFullscreen: false,
@@ -136,10 +138,19 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         const info = d.layoutInfo
         info.sidebar = sidebar === 0 ? 0 : clampWidth(sidebar, SIDEBAR_MIN, SIDEBAR_MAX)
         info.rightbar = rightbar === null ? null : Math.max(rightbar, RIGHTBAR_MIN)
-        if (rightPanel !== undefined) info.rightPanel = rightPanel
+        if (rightPanel !== undefined) {
+          info.rightPanel = rightPanel
+          info.rightPanelPending = false
+        }
         info.rightbarInstant = false
       },
-      setRightPanelPreference: (d, preference) => { d.layoutInfo.rightPanel = preference },
+      setRightPanelPreference: (d, preference: RightPanelPreference | undefined, pending: boolean = false) => {
+        const info = d.layoutInfo
+        if ((!info.rightPanelPending || pending) && info.rightPanel?.expanded === false && preference?.expanded === true
+          && info.viewportWidth < SIDEBAR_AUTO_COLLAPSE) info.narrowExpanded = false
+        info.rightPanel = preference
+        info.rightPanelPending = pending
+      },
       openRightbar: (d, track: boolean, fullscreen: boolean) => {
         if (!d.layoutInfo.rightbarShown || d.layoutInfo.rightbarTrack !== track || d.layoutInfo.rightbarFullscreen !== fullscreen) {
           d.layoutInfo.rightbarInstant = d.layoutInfo.rightbarFullscreen && !fullscreen
@@ -147,7 +158,9 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
         if (d.layoutInfo.rightPanel === undefined && !d.layoutInfo.rightbarShown && d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) {
           d.layoutInfo.narrowExpanded = false
         }
-        d.layoutInfo.rightbar ??= Math.max(RIGHTBAR_MIN, Math.round(d.layoutInfo.viewportWidth * RIGHTBAR_DEFAULT_RATIO))
+        if (d.layoutInfo.rightPanel === undefined) {
+          d.layoutInfo.rightbar ??= Math.max(RIGHTBAR_MIN, Math.round(d.layoutInfo.viewportWidth * RIGHTBAR_DEFAULT_RATIO))
+        }
         d.layoutInfo.rightbarShown = true
         d.layoutInfo.rightbarTrack = track
         d.layoutInfo.rightbarFullscreen = fullscreen

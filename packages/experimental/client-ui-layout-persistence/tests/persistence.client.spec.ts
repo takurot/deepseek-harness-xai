@@ -8,7 +8,7 @@ import { apply, FRAME_LAYOUT_STORAGE_KEY, inject } from '../src/client/index.ts'
 import type { LayoutPersistenceSettings } from '../src/settings.ts'
 
 interface Preference { expanded: boolean; mode: 'push' | 'fullscreen' }
-interface Geometry { sidebar: number; rightbar: number | null; rightPanel?: Preference }
+interface Geometry { sidebar: number; rightbar: number | null; rightPanel?: Preference; rightPanelPending?: true }
 
 const collapsed: Preference = { expanded: false, mode: 'push' }
 const fullscreen: Preference = { expanded: true, mode: 'fullscreen' }
@@ -34,9 +34,11 @@ async function bench(
 ) {
   const geometry = createSnapshotStore<Geometry>({ sidebar: 280, rightbar: null })
   const restoreFrameGeometry = vi.fn((requested: Geometry) => { restoreImpl(requested, geometry) })
-  const setRightPanelPreference = (rightPanel: Preference | undefined): void => {
+  const setRightPanelPreference = (rightPanel: Preference | undefined, pending = false): void => {
     const { sidebar, rightbar } = geometry.getSnapshot()
-    geometry.set(rightPanel === undefined ? { sidebar, rightbar } : { sidebar, rightbar, rightPanel })
+    geometry.set({
+      sidebar, rightbar, ...rightPanel === undefined ? {} : { rightPanel }, ...pending ? { rightPanelPending: true } : {},
+    })
   }
   const form = stubConfigForm<LayoutPersistenceSettings>()
   const publish = (value: Partial<LayoutPersistenceSettings>): void => {
@@ -46,6 +48,7 @@ async function bench(
     })
   }
   if (settings !== 'loading') publish(settings)
+  const mirror = createSnapshotStore<{ error: string | null; view?: object }>({ error: null })
   const root = new Context()
   const warn = vi.spyOn(root.logger, 'warn').mockImplementation(() => {})
   root.provide('layout', { frameGeometry: geometry, restoreFrameGeometry, setRightPanelPreference } as never)
@@ -54,13 +57,13 @@ async function bench(
     return () => {}
   })
   const whileServed = vi.fn((_namespaces: string[], contribute: () => () => void) => contribute())
-  root.provide('configForms', { get: () => form.scope, whileServed } as never)
+  root.provide('configForms', { get: () => form.scope, whileServed, describe: () => mirror } as never)
   root.provide('slots', { inject: (_name: string, contribute: () => () => void) => contribute(), register } as never)
   root.provide('locale', { register: () => () => {} } as never)
   const owner = root.plugin({ inject, apply })
   owners.add(owner)
   await owner.await()
-  return { geometry, restoreFrameGeometry, form, publish, warn, owner, register, whileServed }
+  return { geometry, restoreFrameGeometry, form, mirror, publish, warn, owner, register, whileServed }
 }
 
 const stored = (value: unknown): void => { localStorage.setItem(FRAME_LAYOUT_STORAGE_KEY, JSON.stringify(value)) }
@@ -131,16 +134,43 @@ describe('frame layout persistence', () => {
     expect(restoreFrameGeometry).toHaveBeenCalledWith({ sidebar: 300, rightbar: 400, rightPanel: collapsed })
   })
 
+  it('releases the provisional frame if the first settings read fails', async () => {
+    const { geometry, mirror, publish } = await bench('loading')
+    expect(geometry.getSnapshot().rightPanelPending).toBe(true)
+    mirror.set({ error: 'Settings unavailable' })
+    expect(geometry.getSnapshot().rightPanel).toBeUndefined()
+    expect(geometry.getSnapshot().rightPanelPending).toBeUndefined()
+    mirror.set({ error: null })
+    publish({ defaultRightPanel: 'expanded' })
+    expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: true, mode: 'push' })
+    expect(geometry.getSnapshot().rightPanelPending).toBeUndefined()
+  })
+
+  it('does not retain frame ownership if the returned section cannot be decoded', async () => {
+    const { geometry, mirror } = await bench('loading')
+    expect(geometry.getSnapshot().rightPanelPending).toBe(true)
+    mirror.set({ error: null, view: {} })
+    expect(geometry.getSnapshot().rightPanel).toBeUndefined()
+  })
+
+  it('merges an early resize and expansion without replacing the saved manual mode', async () => {
+    stored({ version: 1, sidebar: 320, rightbar: 440, rightPanel: { expanded: false, mode: 'fullscreen' } })
+    const { geometry, publish } = await bench('loading')
+    geometry.set({ ...geometry.getSnapshot(), rightbar: 580, rightPanel: { expanded: true, mode: 'push' } })
+    publish({})
+    expect(geometry.getSnapshot()).toEqual({ sidebar: 320, rightbar: 580, rightPanel: fullscreen })
+  })
+
   it('retains a manual choice made before the local mode resolves', async () => {
     stored({ version: 1, sidebar: 320, rightbar: 440, rightPanel: collapsed })
     const { geometry, form, publish } = await bench('loading')
     expect(geometry.getSnapshot().rightPanel).toEqual(collapsed)
-    geometry.set({ ...geometry.getSnapshot(), rightPanel: fullscreen })
+    geometry.set({ ...geometry.getSnapshot(), sidebar: 360, rightPanel: fullscreen })
     form.publish({ status: 'loading' })
     expect(geometry.getSnapshot().rightPanel).toEqual(fullscreen)
     publish({})
     window.dispatchEvent(new Event('pagehide'))
-    expect(geometry.getSnapshot()).toEqual({ sidebar: 320, rightbar: 440, rightPanel: fullscreen })
+    expect(geometry.getSnapshot()).toEqual({ sidebar: 360, rightbar: 440, rightPanel: fullscreen })
     expect(JSON.parse(localStorage.getItem(FRAME_LAYOUT_STORAGE_KEY)!)).toMatchObject({ rightPanel: fullscreen })
   })
 
@@ -214,6 +244,7 @@ describe('frame layout persistence', () => {
     stored({ version: 1, sidebar: 300, rightbar: 400 })
     const { geometry } = await bench()
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    geometry.set({ sidebar: 320, rightbar: 400, rightPanel: collapsed })
     geometry.set({ sidebar: 300, rightbar: 400, rightPanel: collapsed })
     await vi.advanceTimersByTimeAsync(300)
     expect(setItem).not.toHaveBeenCalled()
@@ -326,6 +357,16 @@ describe('frame layout persistence', () => {
     const { restoreFrameGeometry, warn } = await bench()
     expect(restoreFrameGeometry).not.toHaveBeenCalled()
     expect(warn).toHaveBeenCalledTimes(1)
+  })
+
+  it('records the first manual change after re-enabling even if it returns to the current default', async () => {
+    stored({ version: 1, sidebar: 280, rightbar: null, rightPanel: fullscreen })
+    const { geometry, publish } = await bench({ framePersistence: 'off' })
+    publish({})
+    geometry.set({ ...geometry.getSnapshot(), rightPanel: fullscreen })
+    geometry.set({ ...geometry.getSnapshot(), rightPanel: collapsed })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(JSON.parse(localStorage.getItem(FRAME_LAYOUT_STORAGE_KEY)!)).toMatchObject({ rightPanel: collapsed })
   })
 
   it('starts saving without restoring when switched from off to local', async () => {

@@ -1,5 +1,5 @@
 /** Layout preferences bound to the existing Host configuration form. */
-import { SettingsForm, SettingsFormModel, SettingsValueField, settingsNumberField, settingsTextField } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SettingsForm, SettingsFormModel, settingsNumberField, settingsTextField } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { DEFAULT_RIGHT_PANEL_MODES, FRAME_PERSISTENCE_MODES, type LayoutPersistenceSettings } from '../settings.ts'
@@ -57,21 +57,18 @@ export function FrameLayoutSettings(props: FrameLayoutSettingsProps) {
       {fields.map(({ field, hint, values }) => <div key={field}>
         <label htmlFor={`layout-${field}`}>{t(field)}</label>{' '}
         <select id={`layout-${field}`} aria-describedby={`layout-${field}-hint`} disabled={disabled}
-          value={state[field].overridden ? state[field].text : ''}
-          onChange={(event) => {
-            const value = event.currentTarget.value
-            if (value === '') props.resetField(field)
-            else props.edit(field, value)
-          }}>
-          <option value="">{t('inherit')}</option>
+          value={state[field].text} onChange={(event) => { props.edit(field, event.currentTarget.value) }}>
           {values.map(value => <option key={value} value={value}>{t(value)}</option>)}
         </select>
         <p id={`layout-${field}-hint`}>{t(hint)}</p>
       </div>)}
-      <SettingsValueField id="layout-minimum-width" label={t('minPaneWidth')} hint={t('minPaneWidthHint')}
-        overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidNumber')}
-        numeric disabled={disabled} {...state.minPaneWidth} onEdit={(text) => { props.edit('minPaneWidth', text) }}
-        onReset={() => { props.resetField('minPaneWidth') }} />
+      <div>
+        <label htmlFor="layout-minimum-width">{t('minPaneWidth')}</label>{' '}
+        <input id="layout-minimum-width" type="number" min={0} disabled={disabled} value={state.minPaneWidth.text}
+          aria-describedby="layout-minimum-width-hint" aria-invalid={state.minPaneWidth.invalid}
+          onChange={(event) => { props.edit('minPaneWidth', event.currentTarget.value) }} />
+        <p id="layout-minimum-width-hint">{t(state.minPaneWidth.invalid ? 'invalidNumber' : 'minPaneWidthHint')}</p>
+      </div>
     </SettingsForm>
   </section>
 }
