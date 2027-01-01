@@ -6,6 +6,7 @@ import { act, fireEvent, waitFor } from '@testing-library/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { SlotTestRuntime, type SlotView } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import type { FrameGeometry, RightPanelPreference } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -69,10 +70,15 @@ function transition(property = 'transform') {
   }
 }
 
-async function mountSeat(viewportWidth = 1440, canShow = true, entryCount = 0, opener = false, keepMounted = false) {
+async function mountSeat(
+  viewportWidth = 1440, canShow = true, entryCount = 0, opener = false, keepMounted = false, rightPanel?: RightPanelPreference,
+) {
   const runtime = await SlotTestRuntime.create()
   runtimes.push(runtime)
-  const frame = { openRightbar: vi.fn(), closeRightbar: vi.fn(), panelInfo: runtime.panelInfo }
+  const frame = {
+    openRightbar: vi.fn(), closeRightbar: vi.fn(), panelInfo: runtime.panelInfo,
+    frameGeometry: createSnapshotStore<FrameGeometry>({ sidebar: 280, rightbar: null, rightPanel }), setRightPanelPreference: vi.fn(),
+  }
   const pin = vi.fn<(address: string, signal: AbortSignal) => void>()
   runtime.ctx.provide('layout', frame as never)
   runtime.ctx.provide('resources', { pin } as never)
@@ -721,6 +727,36 @@ describe('RightbarSeat presentation', () => {
     h.view.update({ width: 420, viewportWidth: 1440, canShow: true })
     expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, true)
     expect(h.instance.getSnapshot()).toBe(stored)
+  })
+
+  it('allows dismissal but defers manual fullscreen while layout settings are pending', async () => {
+    const h = await mountSeat()
+    act(() => {
+      h.frame.frameGeometry.set({ sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true })
+    })
+    h.open()
+    const target = h.controller.commandTarget()
+    if (target === undefined) throw new Error('expected a dock command target')
+    expect(element(h.view.container, '[data-sidebar-right-mode]')).toHaveProperty('disabled', true)
+    act(() => { h.controller.toggleFullscreen(target) })
+    expect(h.layout().mode).toBe('push')
+    h.view.update({ width: 0, viewportWidth: 700, canShow: false })
+    expect(element(h.view.container, '[data-sidebar-right-mode]')).toHaveProperty('disabled', false)
+    fireEvent.click(element(h.view.container, '[data-sidebar-right-mode]'))
+    expect(h.layout().expanded).toBe(false)
+  })
+
+  it('uses available space without replacing an expanded frame preference', async () => {
+    const h = await mountSeat(1440, true, 0, false, false, { expanded: true, mode: 'push' })
+    const shown = () => h.view.container.querySelector('[data-sidebar-right-open]')
+    expect(shown()?.getAttribute('data-sidebar-right-panel')).toBe('push')
+    h.view.update({ width: 0, viewportWidth: 900, canShow: false })
+    expect(shown()).toBeNull()
+    h.view.update({ width: 0, viewportWidth: 700, canShow: false })
+    expect(shown()?.getAttribute('data-sidebar-right-panel')).toBe('fullscreen')
+    h.view.update({ width: 420, viewportWidth: 1440, canShow: true })
+    expect(shown()?.getAttribute('data-sidebar-right-panel')).toBe('push')
+    expect(h.frame.setRightPanelPreference).not.toHaveBeenCalled()
   })
 
   it('collapses a normal panel that cannot fit without clearing records or reopening on growth', async () => {

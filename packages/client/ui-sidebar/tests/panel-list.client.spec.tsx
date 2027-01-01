@@ -44,7 +44,7 @@ async function bench(collapsed = false, track?: TrackProductEvent) {
   const layout = {
     panelInfo: runtime.panelInfo,
     frameGeometry: createSnapshotStore({ sidebar: 280, rightbar: null }),
-    restoreFrameGeometry: vi.fn(),
+    restoreFrameGeometry: vi.fn(), setRightPanelPreference: vi.fn(),
     beginNavigation: vi.fn(() => new AbortController().signal),
     toggleSidebar: vi.fn(),
     selectPanel: vi.fn((activePanelId: MainPanelId | null) => { runtime.panelInfo.set({ activePanelId }) }),

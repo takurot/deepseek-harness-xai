@@ -797,3 +797,17 @@ describe('sidebar drawer', () => {
     expect(tracks(frame)).toEqual([0, 0])
   })
 })
+
+it('keeps the expanded navigation width in the eligibility calculation for a shared right panel', () => {
+  const h = mountFrame()
+  resize(900)
+  act(() => {
+    h.instance.actions.setRightPanelPreference({ expanded: true, mode: 'push' })
+    h.instance.actions.toggleSidebar()
+  })
+  expect(h.sidebarOwner().collapsed).toBe(false)
+  expect(h.rightOwner().canShow).toBe(false)
+  act(() => { h.instance.actions.toggleSidebar() })
+  expect(h.sidebarOwner().collapsed).toBe(true)
+  expect(h.rightOwner().canShow).toBe(true)
+})

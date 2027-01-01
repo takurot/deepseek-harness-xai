@@ -14,6 +14,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { allowAllAccess } from '@deepseek-ai/dsh-client-test-runtime'
 import { ExpandButton } from '../src/client/shell/ExpandButton.tsx'
 import type { ExpandButtonProps } from '../src/client/shell/ExpandButton.tsx'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { FrameGeometry } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { createSidebarRightStore } from '../src/client/stores.ts'
 
 const SESSION = 's-test' as SessionId
@@ -44,21 +46,42 @@ function hookOf<T>(inst: { subscribe: (fn: () => void) => () => void; getSnapsho
 function mountButton(shortcuts: readonly ShortcutCatalogEntry[] = [], mobile = false) {
   vi.spyOn(uiPrimitives, 'isMobileDevice').mockReturnValue(mobile)
   const instance = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create()
+  const frame = createSnapshotStore<FrameGeometry>({ sidebar: 280, rightbar: null })
   const props: ExpandButtonProps = {
     ...standard,
     useShortcuts: <T,>(selector: (entries: readonly ShortcutCatalogEntry[]) => T): T => selector(shortcuts),
     sessionId: SESSION,
     useStore: hookOf(instance),
+    useFrameGeometry: hookOf(frame),
     actions: instance.actions,
     // Copy is the dictionary's contract; the key stands in for the translation.
     t: (key: string) => key,
   }
   const view = render(<ExpandButton {...props} />)
   const control = (): HTMLButtonElement | null => view.container.querySelector('[data-sidebar-right-expand]')
-  return { instance, view, control }
+  return { instance, view, control, frame }
 }
 
 describe('ExpandButton', () => {
+  it('opens the panel during startup and disables it when available space prevents showing', () => {
+    const { instance, control, frame } = mountButton()
+    act(() => { instance.actions.useFramePresentation({ expanded: false, mode: 'push' }, true, true) })
+    expect(control()?.disabled).toBe(false)
+    fireEvent.click(control()!)
+    expect(instance.getSnapshot().framePreference?.expanded).toBe(true)
+    act(() => { instance.actions.useFramePresentation(undefined, false, false) })
+    expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(true)
+
+    act(() => {
+      instance.actions.setExpanded(SESSION, true)
+      frame.set({ sidebar: 280, rightbar: null, rightPanel: { expanded: true, mode: 'push' } })
+    })
+    expect(control()?.disabled).toBe(true)
+    expect(control()?.getAttribute('aria-label')).toBe('chrome.noRoom')
+    act(() => { frame.set({ ...frame.getSnapshot(), rightPanelShown: true }) })
+    expect(control()).toBeNull()
+  })
+
   it('advertises the configured expand binding', async () => {
     const { instance, control, view } = mountButton([{ id: 'sidebar.right.toggle' as never, label: 'Toggle', aliases: [],
       binding: null, keys: ['Ctrl', 'B'], aria: 'Control+B', modified: true, conflicts: [], issue: null }], true)

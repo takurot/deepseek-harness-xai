@@ -19,7 +19,7 @@ export const SESSION = 's-test' as SessionId
 const t = ((key: string) => key) as Parameters<typeof guideDefinition>[0]
 
 /** Construct a controller without publishing its Session or creating its surface. */
-export function controllerHarness() {
+export function controllerHarness(frame?: NonNullable<Parameters<typeof createSidebarRightController>[2]['frame']>) {
   const tabs = new SidebarRightTabRegistry(new Context())
   tabs.register(guideDefinition(t))
   tabs.register({
@@ -27,12 +27,14 @@ export function controllerHarness() {
     title: address => address.slice(address.lastIndexOf('/') + 1),
   })
   const pin = vi.fn<(address: string, signal: AbortSignal) => void>()
-  const { controller, adopt, forget, show, measure } = createSidebarRightController(tabs, pin, {
+  const { controller, adopt, forget, show, measure, syncFramePresentation } = createSidebarRightController(tabs, pin, {
+    ...(frame === undefined ? {} : { frame }),
     autoFullscreen: () => false,
     openWithFocus: (_sessionId, open) => { open() },
     closeWithFocus: (_sessionId, _paneId, close) => { close() },
   })
-  const instance = createSidebarRightStore(() => ({ kind: 'guide', title: 'seed' })).create()
+  const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'seed' }))
+  const instance = store.create(frame === undefined ? undefined : SESSION)
   const unadopt = adopt(SESSION, instance)
   const layout = (): LayoutState => {
     const surface = instance.getSnapshot().bySession[SESSION]
@@ -57,5 +59,8 @@ export function controllerHarness() {
   }
   const entries = (): number => instance.getSnapshot().bySession[SESSION]?.history.entries.length ?? 0
   const expand = (): void => { instance.actions.setExpanded(SESSION, true) }
-  return { controller, adopt, unadopt, forget, show, measure, tabs, instance, pin, publish, titles, tabOf, layout, entries, room, expand }
+  return {
+    controller, store, syncFramePresentation, adopt, unadopt, forget, show, measure, tabs, instance,
+    pin, publish, titles, tabOf, layout, entries, room, expand,
+  }
 }

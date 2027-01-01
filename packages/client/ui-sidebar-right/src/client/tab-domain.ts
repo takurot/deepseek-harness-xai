@@ -92,15 +92,17 @@ export class TabDomain {
    * Called by the seat after every commit, and only then: aborting a vanished
    * record runs the types' cleanup, which writes their stores.
    * @param sessionId - the session whose layout committed.
-   * @param layout - that session's layout as committed.
+   * @param layout - that Session's committed layout, or undefined if its surface disappeared.
    */
-  sync(sessionId: SessionId, layout: LayoutState): void {
+  sync(sessionId: SessionId, layout: LayoutState | undefined): void {
     const held = this.session(sessionId)
+    if (layout === undefined) this.bySession.delete(sessionId)
     for (const [tabId, occurrence] of held) {
-      if (layout.tabs[tabId] !== undefined) continue
+      if (layout?.tabs[tabId] !== undefined) continue
       held.delete(tabId)
       occurrence.controller.abort()
     }
+    if (layout === undefined) return
     for (const tab of Object.values(layout.tabs)) {
       const occurrence = held.get(tab.id) ?? this.hold(sessionId, tab.id, { address: tab.contentId, params: undefined, revision: 0 })
       const pane = findTabPane(layout, tab.id)
@@ -203,7 +205,7 @@ export class TabDomain {
         openTab: (kind, options = {}) => {
           navigator.openTabIn(sessionId, kind, { ...place(options), params: options.params })
         },
-        close: () => { navigator.closeIn(sessionId, tabId) },
+        close: () => { if (!controller.signal.aborted) navigator.closeIn(sessionId, tabId) },
       },
     }
     this.session(sessionId).set(tabId, held)

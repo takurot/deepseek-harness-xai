@@ -186,11 +186,10 @@ export function AppFrame({
   // the Windows caption row; neither platform keeps an icon rail.
   const darwin = document.documentElement.dataset.platform === 'darwin'
   const collapsedWidth = drawer || darwin || windowsTitlebar ? 0 : SIDEBAR_COLLAPSED
-  // Opening on a narrow frame collapses the left sidebar. Eligibility must
-  // include that space before the occupant's first shown report arrives.
-  const normal = computeColumns(
-    viewport, !layoutInfo.rightbarShown && narrow ? 0 : sidebarPreference, rightbarPreference, collapsedWidth, centeredSidebar,
-  )
+  // A Session-owned panel can collapse the left sidebar on opening.
+  // A frame-wide panel yields to the current sidebar on constrained widths.
+  const sidebarYields = layoutInfo.rightPanel === undefined && !layoutInfo.rightbarShown && narrow
+  const normal = computeColumns(viewport, sidebarYields ? 0 : sidebarPreference, rightbarPreference, collapsedWidth, centeredSidebar)
   const cols = computeColumns(
     viewport, drawer ? 0 : sidebarPreference, layoutInfo.rightbarTrack ? rightbarPreference : 0, collapsedWidth, centeredSidebar,
   )

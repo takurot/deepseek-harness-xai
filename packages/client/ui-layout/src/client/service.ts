@@ -21,12 +21,26 @@ export interface PanelInfo {
   readonly activePanelId: MainPanelId | null
 }
 
+/** User-selected right-panel presentation, independent of viewport constraints. */
+export interface RightPanelPreference {
+  /** Whether the right panel should open when a conversation is visible. */
+  readonly expanded: boolean
+  /** The preferred presentation when open, including after an ordinary collapse. */
+  readonly mode: 'push' | 'fullscreen'
+}
+
 /** Frame-owned panel geometry that survives reload. */
 export interface FrameGeometry {
   /** Sidebar width preference in px; 0 means closed. */
   readonly sidebar: number
   /** Right panel width preference in px; null before its first opening. */
   readonly rightbar: number | null
+  /** Frame-wide right-panel preference when the optional persistence plugin is enabled. */
+  readonly rightPanel?: RightPanelPreference | undefined
+  /** Initial settings read is still deciding which scope owns presentation. */
+  readonly rightPanelPending?: true
+  /** The occupant currently renders the frame-owned panel. */
+  readonly rightPanelShown?: true
 }
 
 /** The layout store's bound action set (framework-baked, draft params peeled). */
@@ -36,15 +50,21 @@ export type PanelActions = BoundActions<ReturnType<typeof createLayoutStore>>
 export interface ILayout {
   /** Selected central panel from the same root store used by `usePanelInfo`. */
   readonly panelInfo: HostObservable<PanelInfo>
-  /** Frame-owned panel preferences. The occupant (ui-sidebar-right) owns expanded and fullscreen state. */
+  /** Frame-owned widths and optional frame-wide right-panel preference. */
   readonly frameGeometry: HostObservable<FrameGeometry>
   /**
-   * Adopt saved frame geometry, clamped exactly like a user drag.
+   * Adopt saved preferences before computing responsive column widths.
    * @param geometry - sidebar preference (0 = closed; otherwise clamped to the
-   *   sidebar drag range) and right-panel width preference (null or clamped to
-   *   the right-panel drag range for the current frame width).
+   *   sidebar drag range), right-panel preferred width (null or at least its
+   *   drag minimum), and the frame-wide presentation if supplied.
    */
   restoreFrameGeometry(geometry: FrameGeometry): void
+  /**
+   * Set the manual right-panel preference independently of its rendered presentation.
+   * @param preference - the frame-wide preference, or undefined to use Session presentation.
+   * @param pending - whether the initial settings read is still resolving.
+   */
+  setRightPanelPreference(preference: RightPanelPreference | undefined, pending?: boolean): void
   /**
    * Select a global central panel without changing the current Session.
    * @param panelId - registered main key, or null to show the Conversation.
@@ -87,9 +107,14 @@ export class LayoutController implements ILayout {
     readonly frameGeometry: HostObservable<FrameGeometry>,
   ) {}
 
-  /** Adopt saved frame geometry using the store's drag width ranges. */
+  /** Adopt saved preferences before computing responsive column widths. */
   restoreFrameGeometry(geometry: FrameGeometry): void {
-    this.panels.restoreFrame(geometry.sidebar, geometry.rightbar)
+    this.panels.restoreFrame(geometry.sidebar, geometry.rightbar, geometry.rightPanel)
+  }
+
+  /** Set or release the frame-wide right-panel preference. */
+  setRightPanelPreference(preference: RightPanelPreference | undefined, pending?: boolean): void {
+    this.panels.setRightPanelPreference(preference, pending)
   }
 
   /** Select a global panel or return to the Conversation. */

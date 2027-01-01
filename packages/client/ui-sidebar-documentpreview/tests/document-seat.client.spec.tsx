@@ -46,7 +46,10 @@ async function boot() {
     useContextMenu: contextMenuHook((target, point) => { rt.ctx.contextMenus.open(target, point) }),
   } })
   rt.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) } } as never)
-  rt.ctx.provide('layout', { openRightbar: vi.fn(), closeRightbar: vi.fn(), panelInfo: rt.panelInfo } as never)
+  rt.ctx.provide('layout', {
+    openRightbar: vi.fn(), closeRightbar: vi.fn(), panelInfo: rt.panelInfo,
+    frameGeometry: createSnapshotStore({ sidebar: 280, rightbar: null }), setRightPanelPreference: vi.fn(),
+  } as never)
   rt.ctx.provide('shortcuts', { register: () => () => {}, catalog: { getSnapshot: () => SHORTCUT_CATALOG, subscribe: () => () => {} } } as never)
   const locale = new LocaleRuntime(rt.ctx)
   rt.ctx.provide('locale', locale)

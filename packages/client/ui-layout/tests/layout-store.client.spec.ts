@@ -17,6 +17,7 @@ describe('createLayoutStore', () => {
         viewportWidth: 1920,
         narrowExpanded: false,
         rightbar: null,
+        rightPanelPending: false,
         rightbarShown: false,
         rightbarTrack: false,
         rightbarFullscreen: false,
@@ -55,11 +56,35 @@ describe('createLayoutStore', () => {
     expect(store.getSnapshot().layoutInfo.sidebar).toBe(restored)
   })
 
+  it('keeps the manually opened left sidebar when the frame right panel reports a responsive reopen', () => {
+    const instance = createLayoutStore().create()
+    const { actions } = instance
+    actions.setRightPanelPreference({ expanded: true, mode: 'push' })
+    actions.setViewportWidth(900)
+    actions.openRightbar(true, false)
+    actions.toggleSidebar()
+    actions.closeRightbar()
+    actions.openRightbar(true, false)
+    expect(instance.getSnapshot().layoutInfo.narrowExpanded).toBe(true)
+  })
+
+  it('makes room for an explicit right-panel expansion on a narrow frame', () => {
+    const { actions, store } = createLayoutStore().create()
+    actions.setViewportWidth(900)
+    actions.setRightPanelPreference({ expanded: false, mode: 'push' })
+    actions.toggleSidebar()
+    actions.setRightPanelPreference({ expanded: true, mode: 'push' })
+    expect(store.getSnapshot().layoutInfo.narrowExpanded).toBe(false)
+    actions.openRightbar(true, false)
+    expect(store.getSnapshot().layoutInfo.rightbar).toBeNull()
+  })
+
   it.each([
     [1920, 320, 320],
     [1920, null, null],
-    [1920, 10000, 1344],
-    [375, 10000, 300],
+    [1920, 10000, 10000],
+    [375, 660, 660],
+    [375, 120, 300],
   ])('restores right-panel preference in a %i px frame from %j to %j', (viewport, saved, restored) => {
     const { store, actions } = createLayoutStore().create()
     actions.openRightbar(false, true)

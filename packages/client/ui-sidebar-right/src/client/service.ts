@@ -33,11 +33,12 @@
  * The registration adopts Session stores, names the on-screen Session, and
  * forwards the seats' reports; callers use the service's navigation methods.
  */
+import type { ILayout } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { sidebarTargetFromElement, type SidebarRightTarget } from './focus.ts'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { FloatRect, LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit'
-import { activeDockPaneId, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit'
+import { activeDockPaneId, EMPTY_HISTORY, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit'
 import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightTabParamsFor } from './contract/params.ts'
@@ -61,6 +62,8 @@ export interface SidebarRightSurfaceStore {
 
 /** One adoption of a session's store; the token a release compares against. */
 interface Adoption {
+  /** A cleared dock rejoins the inventory on its next dock edit. */
+  clearedHistory?: SurfaceState['history']
   readonly store: SidebarRightSurfaceStore
   readonly unsubscribe: () => void
 }
@@ -96,35 +99,112 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
   forget: (sessionId: SessionId) => void
   show: (sessionId: SessionId | undefined) => void
   measure: (sessionId: SessionId, canSplitPane: RoomRule) => void
+  syncFramePresentation: () => void
 } {
   const adopted = new Map<SessionId, Adoption>()
+  const releasedPresentation = new Map<SessionId, {
+    intent: NonNullable<SidebarRightState['pendingPresentation']>
+    sessionOwned: boolean
+  }>()
   const rooms = new Map<SessionId, RoomRule>()
   const onScreen = createSnapshotStore<SessionId | undefined>(undefined)
+  const frame = host.frame
+  const applyFrame = (
+    store: SidebarRightSurfaceStore | undefined, active: boolean, carried?: SidebarRightState['pendingPresentation'],
+  ): void => {
+    const geometry = frame?.frameGeometry.getSnapshot()
+    const preference = geometry?.rightPanel
+    store?.actions.useFramePresentation(active ? preference : undefined, preference !== undefined, geometry?.rightPanelPending, carried)
+  }
+  let previousGeometry = frame?.frameGeometry.getSnapshot()
+  const syncFramePresentation = (): void => {
+    const geometry = frame?.frameGeometry.getSnapshot()
+    const previous = previousGeometry
+    previousGeometry = geometry
+    if (previous?.rightPanel === geometry?.rightPanel && previous?.rightPanelPending === geometry?.rightPanelPending) return
+    if (previous?.rightPanelPending && !geometry?.rightPanelPending) {
+      for (const [id, released] of releasedPresentation) {
+        if (geometry?.rightPanel === undefined) released.sessionOwned = true
+        else if (!released.sessionOwned) releasedPresentation.delete(id)
+      }
+    }
+    const current = onScreen.getSnapshot()
+    if (Boolean(previous?.rightPanel) === Boolean(geometry?.rightPanel) && previous?.rightPanelPending === geometry?.rightPanelPending) {
+      if (current !== undefined) applyFrame(adopted.get(current)?.store, true)
+      return
+    }
+    for (const [sessionId, { store }] of adopted) applyFrame(store, sessionId === current)
+  }
   const inventory = new SidebarTabInventory()
   const flashes = new Map<SessionId, SnapshotStore<SidebarRightFlash | undefined>>()
   const controller = new SidebarRightController(tabs, pin, host, { adopted, rooms, onScreen, openTabs: inventory.source, flashes })
+  const retire = (sessionId: SessionId, adoption: Adoption): void => {
+    adoption.unsubscribe()
+    const snapshot = adoption.store.getSnapshot()
+    if (snapshot.pendingPresentation !== undefined) {
+      releasedPresentation.set(sessionId, { intent: snapshot.pendingPresentation, sessionOwned: false })
+    }
+    if (snapshot.framePreference === undefined) return
+    applyFrame(adoption.store, false)
+    controller.tabDomain.sync(sessionId, adoption.store.getSnapshot().bySession[sessionId]?.layout)
+  }
   return {
     controller,
     forget: (sessionId) => {
+      const adoption = adopted.get(sessionId)
+      if (adoption !== undefined) {
+        adoption.clearedHistory = adoption.store.getSnapshot().bySession[sessionId]?.history ?? EMPTY_HISTORY
+        adoption.store.actions.discardPendingPresentation()
+      }
       inventory.remove(sessionId)
       rooms.delete(sessionId)
       flashes.delete(sessionId)
+      releasedPresentation.delete(sessionId)
     },
-    show: (sessionId) => { if (onScreen.getSnapshot() !== sessionId) onScreen.set(sessionId) },
+    show: (sessionId) => {
+      const previous = onScreen.getSnapshot()
+      if (previous === sessionId) return
+      if (sessionId !== undefined) applyFrame(adopted.get(sessionId)?.store, true)
+      onScreen.set(sessionId)
+      if (previous !== undefined) applyFrame(adopted.get(previous)?.store, false)
+    },
+    syncFramePresentation,
     measure: (sessionId, canSplitPane) => { rooms.set(sessionId, canSplitPane) },
     adopt(sessionId, store) {
-      adopted.get(sessionId)?.unsubscribe()
+      const previous = adopted.get(sessionId)
+      if (previous !== undefined) retire(sessionId, previous)
+      const carried = releasedPresentation.get(sessionId)
+      releasedPresentation.delete(sessionId)
+      if (carried?.sessionOwned) store.actions.useFramePresentation(undefined, false, false, carried.intent)
+      applyFrame(store, onScreen.getSnapshot() === sessionId, carried?.sessionOwned ? undefined : carried?.intent)
+      let hadSurface = false
       const sync = (): void => {
-        const surface = store.getSnapshot().bySession[sessionId]
-        inventory.update(sessionId, Object.values(surface?.layout.tabs ?? {}))
-        if (surface !== undefined) controller.tabDomain.sync(sessionId, surface.layout)
+        const snapshot = store.getSnapshot()
+        const surface = snapshot.bySession[sessionId]
+        if (adoption.clearedHistory !== (surface?.history ?? EMPTY_HISTORY)) {
+          delete adoption.clearedHistory
+          inventory.update(sessionId, Object.values(surface?.layout.tabs ?? {}))
+        }
+        const reconcile = hadSurface || surface !== undefined
+        hadSurface = surface !== undefined
+        if (reconcile) controller.tabDomain.sync(sessionId, surface?.layout)
+        const preference = snapshot.framePreference
+        if (frame !== undefined && preference !== undefined
+          && onScreen.getSnapshot() === sessionId && adopted.get(sessionId) === adoption) {
+          const geometry = frame.frameGeometry.getSnapshot()
+          const current = geometry.rightPanel
+          if (current !== undefined && (current.expanded !== preference.expanded || current.mode !== preference.mode)) {
+            frame.setRightPanelPreference(preference, geometry.rightPanelPending === true)
+          }
+        }
       }
       const adoption: Adoption = { store, unsubscribe: store.subscribe(sync) }
       adopted.set(sessionId, adoption)
       sync()
       return () => {
-        adoption.unsubscribe()
-        if (adopted.get(sessionId) === adoption) adopted.delete(sessionId)
+        if (adopted.get(sessionId) !== adoption) return
+        adopted.delete(sessionId)
+        retire(sessionId, adoption)
       }
     },
   }
@@ -132,6 +212,8 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
 
 /** What the controller needs from the page around it: the viewport rule and focus continuity. */
 export interface SidebarRightHost {
+  /** Optional frame-wide presentation and the write used by the current adopted store. */
+  readonly frame?: Pick<ILayout, 'frameGeometry' | 'setRightPanelPreference'>
   /**
    * Whether the viewport is narrow enough that an expanded panel is presented fullscreen.
    * @returns the rule's verdict for the frame width the seats last rendered at.
@@ -292,11 +374,11 @@ export interface ISidebarRight {
    */
   active(): TabRecord | undefined
   /**
-   * Whether the column is currently showing its panel.
-   * @returns `true` while expanded; `false` while collapsed to its rail.
+   * Whether the dock is set to expand on the visible Session.
+   * @returns Whether the current frame or Session preference is expanded.
    */
   isExpanded(): boolean
-  /** Collapse the column, or expand it and focus its active dock pane. Recorded in the sequence. */
+  /** Collapse the column, or expand and focus its dock. Frame-wide presentation bypasses Session history. */
   toggleExpanded(): void
   /**
    * Focus a tab and the pane holding it, raising a floating one. Recorded.
@@ -786,6 +868,7 @@ export class SidebarRightController implements ISidebarRight {
     if (!this.isTargetCurrent(target) || target.host === 'float' || !this.isExpanded()) return
     const { sessionId, actions } = this.require()
     const autoFullscreen = this.host.autoFullscreen()
+    if (!autoFullscreen && this.host.frame?.frameGeometry.getSnapshot().rightPanelPending === true) return
     const fullscreen = autoFullscreen || this.mountedSurface()?.layout.mode === 'fullscreen'
     if (fullscreen && autoFullscreen) actions.setExpanded(sessionId, false)
     actions.setMode(sessionId, fullscreen ? 'push' : 'fullscreen')

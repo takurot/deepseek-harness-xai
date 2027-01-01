@@ -149,7 +149,9 @@ interface PanelProps {
   readonly useFlash: RightbarSeatProps['useFlash']
   readonly occurrence: SidebarRightInjected['occurrence']
   readonly fullscreen: boolean
+  readonly expanded: boolean
   readonly autoFullscreen: boolean
+  readonly modePending: boolean
   readonly active: boolean
   readonly retainTab: RightbarSeatProps['retainTab']
   /** Receives the kit's room-rule readings for the service's `split`. */
@@ -191,7 +193,7 @@ export function intentsFor(sessionId: SessionId, actions: Store['actions'], open
 }
 
 /** One tab's slot dispatch: which seat, and what to render when no type registered. */
-interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'useTabTypes' | 'useTabNavigation' | 'useStore' | 'fullscreen' | 'active' | 'retainTab' | 'shortcuts'> {
+interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'useTabTypes' | 'useTabNavigation' | 'useStore' | 'fullscreen' | 'expanded' | 'active' | 'retainTab' | 'shortcuts'> {
   readonly tab: TabRecord
   readonly seat: 'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title'
   readonly fallback: ReactNode
@@ -201,7 +203,7 @@ interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'u
  * Dispatch one tab's body or title with stable framework hooks and record lifetime.
  */
 function TabSlot({
-  renderSlot, occurrence, useTabTypes, useTabNavigation, useStore, fullscreen, shortcuts, active, retainTab, tab, seat, fallback,
+  renderSlot, occurrence, useTabTypes, useTabNavigation, useStore, fullscreen, expanded, shortcuts, active, retainTab, tab, seat, fallback,
 }: TabSlotProps): ReactNode {
   const { id, signal, tabActions } = occurrence(tab)
   const definition = useTabTypes(types => types.find(definition => definition.kind === tab.kind))
@@ -212,12 +214,13 @@ function TabSlot({
     shortcuts,
     title: seat === 'sidebar.right.pane.tab.title',
     fullscreen,
+    expanded,
     active,
     signal,
     actions: tabActions,
     useStore,
     useTabNavigation,
-  }), [tab.id, seat, fullscreen, active, signal, tabActions, useStore, useTabNavigation, shortcuts])
+  }), [tab.id, seat, fullscreen, expanded, active, signal, tabActions, useStore, useTabNavigation, shortcuts])
   const content = renderSlot(seat, {}, { entryKey: definition?.id ?? tab.kind, fallback, hookContext })
   return seat === 'sidebar.right.pane.tab.title'
     ? <span key={id} className={css.tabTitle} data-sidebar-right-tab={tab.id} data-sidebar-right-occurrence={id}>{content}</span>
@@ -270,7 +273,9 @@ function ExitFullscreenGlyph(): ReactNode {
 }
 
 /** The panel's two controls, placed by the kit at the top-right pane's strip end. */
-function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFullscreen }: Pick<PanelProps, 'sessionId' | 'actions' | 't' | 'fullscreen' | 'shortcuts' | 'toggleFullscreen'>): ReactNode {
+function PanelChrome({
+  sessionId, fullscreen, modePending, actions, t, shortcuts, toggleFullscreen,
+}: Pick<PanelProps, 'sessionId' | 'actions' | 't' | 'fullscreen' | 'modePending' | 'shortcuts' | 'toggleFullscreen'>): ReactNode {
   const next: DockMode = fullscreen ? 'push' : 'fullscreen'
   const modeLabel = fullscreen ? t('chrome.exitFullscreen') : t('chrome.toFullscreen')
   const mode = shortcuts.find(entry => entry.id === 'pane.fullscreen.toggle')
@@ -284,6 +289,7 @@ function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFulls
           aria-label={modeLabel}
           aria-keyshortcuts={mode?.aria}
           data-sidebar-right-mode={next}
+          disabled={modePending}
           onClick={toggleFullscreen}
         >
           {fullscreen ? <ExitFullscreenGlyph /> : <FullscreenGlyph />}
@@ -311,7 +317,7 @@ function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFulls
  */
 function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<HTMLDivElement> }): ReactNode {
   const { sessionId, surface, actions, t, openTab, width, reportRoom, fullscreen, panelRef } = panel
-  const { expanded } = surface.layout
+  const { expanded } = panel
   const types = panel.useTabTypes(value => value)
   const flash = panel.useFlash(value => value)
   // Each request plays at most once, and only on screen: the request current
@@ -351,7 +357,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
     >
       <div className={css.panelBody}>
         <DockLayout
-          state={surface.layout}
+          state={expanded === surface.layout.expanded ? surface.layout : { ...surface.layout, expanded }}
           canSplit={canSplit(surface.layout) && dockPaneIds(surface.layout).length < 2}
           dropZones="horizontal"
           minPaneFraction={0.2}
@@ -366,7 +372,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
           getTabTriggerProps={panel.getTabTriggerProps} tabMenuOpen={panel.tabMenuOpen}
           chrome={<PanelChrome
             sessionId={sessionId} fullscreen={fullscreen} actions={actions} t={t}
-            shortcuts={panel.shortcuts} toggleFullscreen={panel.toggleFullscreen}
+            shortcuts={panel.shortcuts} modePending={panel.modePending} toggleFullscreen={panel.toggleFullscreen}
           />}
           onRoom={reportRoom}
         />
@@ -394,9 +400,12 @@ export function RightbarSeat({
   const tabMenuOpen = useContextMenuTarget(target => target?.kind === 'tab' && target.value.sessionId === sessionId)
   const shortcuts = useShortcuts(entries => entries)
   const surface = useStore(state => state.bySession[sessionId])
-  const shown = active && surface !== undefined && surface.layout.expanded
+  const frameManaged = useStore(state => state.framePreference !== undefined)
+  const framePending = useStore(state => state.framePending === true)
   const autoFullscreen = viewportWidth < 768
   const fullscreen = autoFullscreen || surface?.layout.mode === 'fullscreen'
+  const expanded = surface?.layout.expanded === true && (!frameManaged || fullscreen || canShow)
+  const shown = active && expanded
   const panelRef = useRef<HTMLDivElement | null>(null)
   // A reading never re-renders anything: the service applies it when it splits.
   const reportRoom = useCallback((fits: ReadonlyMap<PaneId, HalvesFit>): void => {
@@ -409,8 +418,8 @@ export function RightbarSeat({
   }, [actions, sessionId, surface, active])
 
   useLayoutEffect(() => {
-    if (shown && !fullscreen && !canShow) actions.setExpanded(sessionId, false)
-  }, [actions, sessionId, shown, fullscreen, canShow])
+    if (!frameManaged && shown && !fullscreen && !canShow) actions.setExpanded(sessionId, false)
+  }, [actions, sessionId, frameManaged, shown, fullscreen, canShow])
 
   // Read only when the fullscreen command runs, after this commit has settled.
   useLayoutEffect(() => { reportAutoFullscreen(autoFullscreen) }, [reportAutoFullscreen, autoFullscreen])
@@ -456,7 +465,8 @@ export function RightbarSeat({
   const panel: PanelProps = {
     sessionId, actions, t, renderSlot, surface, openTab, closeTab, getTabTriggerProps, tabMenuOpen, useTabTypes, useTabNavigation,
     useStore, useFlash, occurrence,
-    fullscreen, autoFullscreen, reportRoom, active, retainTab, shortcuts, splitPane, toggleFullscreen,
+    fullscreen, expanded, autoFullscreen, modePending: framePending && !autoFullscreen,
+    reportRoom, active, retainTab, shortcuts, splitPane, toggleFullscreen,
   }
   return <SidebarPanel {...panel} width={width} panelRef={panelRef} />
 }

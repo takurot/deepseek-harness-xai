@@ -1,5 +1,5 @@
 ---
-description: "Experimental Web plugin that restores and saves the frame's sidebar and right-panel width preferences in browser local storage."
+description: "Experimental Web plugin that saves panel widths and right-panel presentation in browser local storage."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Keeps the Web frame's shape across page reloads. It saves the frame-wide sidebar preference (closed, or an open width) and the right-panel width preference (never opened, or a width) in browser local storage, and applies them once at startup. It registers no tool, prompt section, Session event, or service.
+Keeps the Web frame's layout across reloads. A single local-storage record holds the left sidebar width and open state, the right panel width, and its open and manual fullscreen preferences. The center uses the remaining space.
 
 ## Table of Contents
 
@@ -24,22 +24,24 @@ Keeps the Web frame's shape across page reloads. It saves the frame-wide sidebar
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount it in a client composition that provides `layout` and `configForms`. The Host row id is `layout`, so the settings namespace is `layout`.
+Add the row below to the Web profile's `cordis.patch.yml`. Its row id and settings namespace are both `layout`. Change preferences under Settings → General → Frame layout.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `framePersistence` | `local` | `local` restores at startup and saves changes; `off` does neither, and geometry already in memory stays. |
+| `framePersistence` | `local` | `local` restores the frame and saves changes in this browser. `off` uses Session presentation and stops frame reads and writes. |
+| `defaultRightPanel` | `collapsed` | Initial presentation if the record lacks a right-panel preference. Use `collapsed`, `expanded`, or `fullscreen`. |
 | `minPaneWidth` | `264` | Floor in pixels for a nonzero saved width, applied before the layout's own clamps. |
 
 A saved sidebar of `0` stays closed and a saved right-panel width of `null` stays unset.
 
-Switching the mode to `off` also cancels a pending save. Switching it back to `local` later only resumes saving; it does not restore over the current layout.
+Switching to `off` cancels pending saves and releases the shared right-panel preference. Widths already in memory stay until reload. Switching back to `local` applies `defaultRightPanel` and resumes saving from the current widths.
 
 ### Minimal configuration
 
 ```yaml
-- id: layout
-  name: '@deepseek-ai/dsh-experimental-client-ui-layout-persistence'
+- insert:
+    - id: layout
+      name: '@deepseek-ai/dsh-experimental-client-ui-layout-persistence'
 ```
 
 <a id="understand-the-implementation"></a>
@@ -48,17 +50,18 @@ Switching the mode to `off` also cancels a pending save. Switching it back to `l
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The record lives under the local-storage key `dsh.frame-layout.v1` as `{ "version": 1, "sidebar": number, "rightbar": number | null }`. Startup reads it once a ready `layout` settings snapshot arrives (without one the plugin does nothing), validates the version and that each width is a finite non-negative number (or `null` for `rightbar`), floors nonzero widths at `minPaneWidth`, and calls `restoreFrameGeometry`. Later `frameGeometry` changes are debounced by 200 ms, so a drag writes once, and an unchanged geometry is not rewritten.
+The record at `dsh.frame-layout.v1` holds the two widths and an optional `rightPanel` with `expanded` and manual `mode`. Width-only records use the configured default presentation. The plugin reads once after the settings become ready, applies `minPaneWidth` and restores the preferences before responsive layout. It batches writes over 200 ms and flushes pending changes when the browser hides the page for navigation or reload.
 
-A missing, corrupt, wrong-version, or wrongly typed record is removed, the default layout stays in place, and one warning is logged. Unavailable storage, a failing read, or a failing write is also logged once and never interrupts the frame; after a failed write, later changes still try to write.
+A malformed or unsupported record is discarded with one warning and the frame uses its defaults. Storage errors leave the frame usable in memory. A later change can retry a failed write.
 
-What does not persist: the right panel's dock, tabs, and fullscreen state belong to `@deepseek-ai/dsh-client-ui-sidebar-right`, which already keeps them per Session.
+The frame preference applies across Session switches. Tabs, splits, ratios and floating panels belong to the [right sidebar](../../client/ui-sidebar-right/README.md#state). Automatic fullscreen and temporary changes in available space affect only rendering.
 
 | File | Responsibility |
 | --- | --- |
 | `src/index.ts` | Host `Config` and the settings registration |
 | `src/settings.ts` | Namespace, defaults, and the settings type |
-| `src/client/index.ts` | Settings subscription and storage access |
+| `src/client/index.ts` | Settings registration and browser lifecycle |
+| `src/client/FrameLayoutSettings.tsx` | Localized settings form |
 | `src/client/persistence.ts` | Restore once, debounced save, mode changes |
 | `src/client/storage.ts` | Key, version, validation, and serialization |
 
@@ -75,7 +78,7 @@ What does not persist: the right panel's dock, tabs, and fullscreen state belong
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as the plugin only stores two window widths in the browser; it registers no tool, prompt section, or model input.
+None, as these preferences only affect what the browser displays.
 
 #### KV Cache effect
 
@@ -87,9 +90,6 @@ No effect. The package never constructs a model request and never mutates a prom
 
 - **Experimental.** The package carries no product-support commitment and is not mounted by the default Web bundle.
 - **Per browser profile.** Local storage is per origin, so the layout does not follow the user across browsers or devices.
-- **A change made within 200 ms of closing the tab can be lost.** The pending write is dropped on unload.
-- **No recorded-session snapshot.** The plugin is browser-only and writes no Session event; jsdom unit tests cover restore, clamping, corruption, `off`, and storage failures.
-- **No dedicated settings page yet.** The two fields currently appear through the generic Host plugin-configuration surface with no localized page of their own, so the dictionary-backed setting labels required by the issue (acceptance 7) are deferred; enabling the package as an optional bundle row is the current path.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -97,6 +97,6 @@ No effect. The package never constructs a model request and never mutates a prom
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The plugin restores only the two frame-owned width preferences; the right panel's expanded, docked, and fullscreen state stays with `ui-sidebar-right` per Session, so the two persistence stores never write the same field.
+None.
 
 </details>

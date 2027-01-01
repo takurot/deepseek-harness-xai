@@ -1,3 +1,5 @@
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { FrameGeometry } from '@deepseek-ai/dsh-client-ui-layout/client'
 /**
  * What `ctx.sidebarRight` promises other plugins.
  *
@@ -1006,4 +1008,133 @@ describe('SidebarRightController — page uniqueness for a floating replacement'
     expect(Object.keys(h.layout().tabs)).toHaveLength(tabs)
     expect(h.controller.flashOf(SESSION).getSnapshot()).toBe(flashed)
   })
+})
+
+
+it('lets only the current visible Session generation update frame presentation', () => {
+  const geometry = createSnapshotStore<FrameGeometry>({ sidebar: 280, rightbar: null, rightPanel: { expanded: true, mode: 'push' } })
+  const h = harness({
+    frameGeometry: geometry,
+    setRightPanelPreference: (rightPanel) => { geometry.set({ ...geometry.getSnapshot(), rightPanel }) },
+  })
+  const other = 'other' as typeof SESSION
+  const second = h.store.create(other)
+  h.adopt(other, second)
+  h.show(SESSION)
+  expect(h.controller.isExpanded()).toBe(true)
+  const guideSignal = h.pin.mock.calls[0]![1]
+  h.instance.actions.setMode(SESSION, 'fullscreen')
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: true, mode: 'fullscreen' })
+
+  h.show(other)
+  expect(h.controller.isExpanded()).toBe(true)
+  expect(guideSignal.aborted).toBe(true)
+  h.instance.actions.setExpanded(SESSION, false)
+  h.instance.actions.setMode(SESSION, 'push')
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: true, mode: 'fullscreen' })
+
+  const current = h.store.create(other)
+  h.adopt(other, current)
+  second.actions.setExpanded(other, false)
+  expect(h.controller.isExpanded()).toBe(true)
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: true, mode: 'fullscreen' })
+  current.actions.setExpanded(other, false)
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: false, mode: 'fullscreen' })
+
+  h.show(undefined)
+  current.actions.setExpanded(other, true)
+  expect(geometry.getSnapshot().rightPanel).toEqual({ expanded: false, mode: 'fullscreen' })
+  h.show(SESSION)
+  expect(h.controller.isExpanded()).toBe(false)
+  geometry.set({ ...geometry.getSnapshot(), rightPanel: undefined })
+  h.syncFramePresentation()
+  expect(h.controller.isExpanded()).toBe(false)
+  geometry.set({ ...geometry.getSnapshot(), rightPanel: { expanded: true, mode: 'push' } })
+  h.syncFramePresentation()
+  expect(h.controller.isExpanded()).toBe(true)
+  geometry.set({ ...geometry.getSnapshot(), rightPanel: { expanded: false, mode: 'push' } })
+  h.syncFramePresentation()
+  expect(h.controller.isExpanded()).toBe(false)
+  geometry.set({ ...geometry.getSnapshot(), rightPanel: { expanded: true, mode: 'push' }, rightPanelPending: true })
+  h.syncFramePresentation()
+  expect(h.controller.isExpanded()).toBe(true)
+  h.show(undefined)
+  geometry.set({ ...geometry.getSnapshot(), rightPanel: { expanded: false, mode: 'push' } })
+  h.syncFramePresentation()
+  geometry.set({ ...geometry.getSnapshot(), sidebar: 330 })
+  h.syncFramePresentation()
+  geometry.set({ sidebar: 330, rightbar: null, rightPanel: geometry.getSnapshot().rightPanel })
+  h.syncFramePresentation()
+})
+
+it('retires a projected guide occurrence when the Session store is replaced', () => {
+  const frameGeometry = createSnapshotStore<FrameGeometry>({
+    sidebar: 280, rightbar: null, rightPanel: { expanded: true, mode: 'push' },
+  })
+  const h = harness({ frameGeometry, setRightPanelPreference: () => {} })
+  h.show(SESSION)
+  const original = Object.values(h.layout().tabs)[0]!
+  const occurrence = h.controller.tabDomain.occurrence(SESSION, original)
+  const next = createSidebarRightStore(() => ({ kind: 'text', title: 'Next' })).create(SESSION)
+  h.adopt(SESSION, next)
+  const replacement = Object.values(next.getSnapshot().bySession[SESSION]!.layout.tabs)[0]!
+  expect(replacement.title).toBe('Next')
+  expect(occurrence.signal.aborted).toBe(true)
+  expect(h.controller.tabDomain.occurrence(SESSION, replacement).signal.aborted).toBe(false)
+})
+
+it.each([
+  ['pending', [], true],
+  ['resolved to local', [{ sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' } }], false],
+  ['resolved to off and then enabled', [
+    { sidebar: 280, rightbar: null },
+    { sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' } },
+  ], true],
+  ['released on read failure and then retried', [
+    { sidebar: 280, rightbar: null },
+    { sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true },
+    { sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' } },
+  ], true],
+] as const)('restores the Session after its store is replaced with settings %s', (_settings, beforeAdoption, expanded) => {
+  const frameGeometry = createSnapshotStore<FrameGeometry>({
+    sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true,
+  })
+  const h = harness({
+    frameGeometry,
+    setRightPanelPreference(rightPanel) { frameGeometry.set({ ...frameGeometry.getSnapshot(), rightPanel }) },
+  })
+  const stop = frameGeometry.subscribe(h.syncFramePresentation)
+  h.show(SESSION)
+  h.expand()
+  h.unadopt()
+  for (const geometry of beforeAdoption) frameGeometry.set(geometry)
+  const next = h.store.create(SESSION)
+  const release = h.adopt(SESSION, next)
+  frameGeometry.set({ sidebar: 280, rightbar: null })
+  expect(next.getSnapshot().bySession[SESSION]?.layout.expanded ?? false).toBe(expanded)
+  release()
+  stop()
+})
+
+it('removes the inventory for a forgotten Session with a pending dock opening', () => {
+  const frameGeometry = createSnapshotStore<FrameGeometry>({
+    sidebar: 280, rightbar: null, rightPanel: { expanded: false, mode: 'push' }, rightPanelPending: true,
+  })
+  const h = harness({
+    frameGeometry,
+    setRightPanelPreference(rightPanel) { frameGeometry.set({ ...frameGeometry.getSnapshot(), rightPanel }) },
+  })
+  const stop = frameGeometry.subscribe(h.syncFramePresentation)
+  h.publish()
+  h.controller.openResource('dsh-resource://file/session/s-test/pending.txt')
+  expect(h.controller.openTabs.getSnapshot().some(tab => tab.contentId.endsWith('/pending.txt'))).toBe(true)
+  h.forget(SESSION)
+  frameGeometry.set({ sidebar: 280, rightbar: null })
+  expect(h.controller.openTabs.getSnapshot()).toEqual([])
+  h.controller.openResource('dsh-resource://file/session/s-test/reopened.txt')
+  expect(h.controller.openTabs.getSnapshot().some(tab => tab.contentId.endsWith('/reopened.txt'))).toBe(true)
+  h.unadopt()
+  h.forget(SESSION)
+  expect(h.controller.openTabs.getSnapshot()).toEqual([])
+  stop()
 })

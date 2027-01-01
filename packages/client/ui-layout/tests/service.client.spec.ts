@@ -14,6 +14,7 @@ function fakePanels(): PanelActions {
     setViewportWidth: vi.fn(),
     setRightbar: vi.fn(),
     restoreFrame: vi.fn(),
+    setRightPanelPreference: vi.fn(),
     openRightbar: vi.fn(),
     closeRightbar: vi.fn(),
   }

@@ -6,17 +6,21 @@ import { apply, Config } from '../src/index.ts'
 const plain = (config: ReturnType<typeof Config>): unknown => ({
   framePersistence: config.framePersistence.get(),
   minPaneWidth: config.minPaneWidth.get(),
+  defaultRightPanel: config.defaultRightPanel.get(),
 })
 
 describe('frame layout persistence host entry', () => {
   it('defaults to local storage with a 264 px floor', () => {
-    expect(plain(Config({}))).toEqual({ framePersistence: 'local', minPaneWidth: 264 })
+    expect(plain(Config({}))).toEqual({ framePersistence: 'local', minPaneWidth: 264, defaultRightPanel: 'collapsed' })
   })
 
   it('accepts valid values and rejects unknown modes and negative floors', () => {
-    expect(plain(Config({ framePersistence: 'off', minPaneWidth: 0 }))).toEqual({ framePersistence: 'off', minPaneWidth: 0 })
+    expect(plain(Config({ framePersistence: 'off', minPaneWidth: 0, defaultRightPanel: 'fullscreen' }))).toEqual({
+      framePersistence: 'off', minPaneWidth: 0, defaultRightPanel: 'fullscreen',
+    })
     expect(() => Config({ framePersistence: 'session' } as never)).toThrow()
     expect(() => Config({ minPaneWidth: -1 })).toThrow()
+    expect(() => Config({ defaultRightPanel: 'floating' } as never)).toThrow()
   })
 
   it('registers the settings presentation once the settings service is mounted', async () => {

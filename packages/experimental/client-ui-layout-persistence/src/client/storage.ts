@@ -28,12 +28,18 @@ function parseRecord(value: unknown): StoredGeometry {
   if (record['version'] !== FRAME_LAYOUT_STORAGE_VERSION) {
     return { kind: 'invalid', reason: `unsupported version ${JSON.stringify(record['version'])}` }
   }
-  const { sidebar, rightbar } = record
+  const { sidebar, rightbar, rightPanel } = record
   if (!isWidth(sidebar)) return { kind: 'invalid', reason: 'sidebar is not a finite non-negative number' }
   if (rightbar !== null && !isWidth(rightbar)) {
     return { kind: 'invalid', reason: 'rightbar is neither null nor a finite non-negative number' }
   }
-  return { kind: 'valid', geometry: { sidebar, rightbar } }
+  if (rightPanel === undefined) return { kind: 'valid', geometry: { sidebar, rightbar } }
+  if (rightPanel === null || typeof rightPanel !== 'object'
+    || !('expanded' in rightPanel) || typeof rightPanel.expanded !== 'boolean'
+    || !('mode' in rightPanel) || (rightPanel.mode !== 'push' && rightPanel.mode !== 'fullscreen')) {
+    return { kind: 'invalid', reason: 'invalid right-panel preference' }
+  }
+  return { kind: 'valid', geometry: { sidebar, rightbar, rightPanel: { expanded: rightPanel.expanded, mode: rightPanel.mode } } }
 }
 
 /**
@@ -56,7 +62,7 @@ export function readStoredGeometry(storage: Storage): StoredGeometry {
 
 /**
  * Serialize a geometry as a version 1 record.
- * @param geometry - the widths to save.
+ * @param geometry - widths and optional manual right-panel presentation.
  * @returns the JSON text stored under {@link FRAME_LAYOUT_STORAGE_KEY}.
  */
 export function serializeGeometry(geometry: FrameGeometry): string {
@@ -64,5 +70,6 @@ export function serializeGeometry(geometry: FrameGeometry): string {
     version: FRAME_LAYOUT_STORAGE_VERSION,
     sidebar: geometry.sidebar,
     rightbar: geometry.rightbar,
+    rightPanel: geometry.rightPanel,
   })
 }
