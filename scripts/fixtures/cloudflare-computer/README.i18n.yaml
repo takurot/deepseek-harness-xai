@@ -1,0 +1,13 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write scripts/fixtures/cloudflare-computer/README.md
+/cloudflare-computer-feasibility-probe:
+  en: fd85f1562366ca6b
+  zh: 604fe7ba92c1ba9c
+/cloudflare-computer-feasibility-probe/local-verification:
+  en: 024e3a69dbb8fcc1
+  zh: 1641c96832089696
+/cloudflare-computer-feasibility-probe/capability-evidence:
+  en: 09eb48106886b530
+  zh: 5c35abbbba566bfd
