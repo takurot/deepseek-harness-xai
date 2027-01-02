@@ -22,6 +22,7 @@ const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/stats-paged-history', imp
 const UI_EXPECTED = fileURLToPath(new URL('./expected/stats-paged-history/ui.expected.md', import.meta.url))
 const MODE = webSnapshotMode()
 const SEED_ID = 'stats-paged-history-web-e2e'
+const SEED_TIME = 1784974100000
 
 /** Turn count: 2 chat messages per turn, so 28 turns overflow one 50-message page. */
 const TURNS = 28
@@ -37,10 +38,10 @@ const FULL_COUNTS = `${TURNS} turns ${TURNS} steps`
 function buildSeed(turns: number): string {
   const lines = [JSON.stringify({
     type: 'session', version: SESSION_FORMAT_VERSION, id: '{{sessionId}}',
-    createdAt: 1784974100000, cwd: '{{cwd}}/workspace', isSeeded: false, delegationDepth: 0,
+    createdAt: SEED_TIME, cwd: '{{cwd}}/workspace', isSeeded: false, delegationDepth: 0,
   })]
   let seq = 0
-  let time = 1784974100000
+  let time = SEED_TIME
   const at = (event: Record<string, unknown>): void => {
     lines.push(JSON.stringify({ ...event, seq: seq++, time: time++ }))
   }
@@ -97,6 +98,7 @@ describe('web e2e: whole-session stats survive history paging', () => {
     await seedSession(scaffold, buildSeed(TURNS), SEED_ID)
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
+    await page.clock.setFixedTime(SEED_TIME + 86_400_000)
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })

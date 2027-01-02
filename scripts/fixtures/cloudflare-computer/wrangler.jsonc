@@ -1,0 +1,13 @@
+{
+  "name": "dsh-cloudflare-computer-feasibility",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-05-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "worker_loaders": [{ "binding": "LOADER" }],
+  "durable_objects": {
+    "bindings": [{ "name": "PROBE", "class_name": "VfsProbe" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VfsProbe"] }]
+}

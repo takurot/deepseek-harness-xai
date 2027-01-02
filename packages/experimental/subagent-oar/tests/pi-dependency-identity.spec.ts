@@ -26,7 +26,7 @@ it('resolves the qualified Pi pair from both the provider and source OAR, with f
   expect(manifest('@earendil-works/pi-ai', agent)).toEqual(ai)
   expect(version(agent)).toBe('1.11.0')
   expect(version(ai)).toBe('1.11.0')
-  expect(version(manifest('minimatch', agent))).toBe('11.0.13')
+  expect(version(manifest('minimatch', agent))).toBe('11.0.25')
 })
 
 it('ships the qualified embedded matcher in the Pi CLI and RPC bundle', () => {
