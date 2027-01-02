@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
+import { parseSessionHeader } from '@deepseek-ai/dsh-llm-replay'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
@@ -23,10 +24,12 @@ describe.skipIf(MODE === 'record')('web e2e: historical Cordis cards', () => {
   let tripwire: ReturnType<typeof watchConsole>
 
   beforeAll(async () => {
+    const fixture = await readFile(FIXTURE, 'utf8')
     scaffold = await launchWebScaffold({})
-    await seedSession(scaffold, await readFile(FIXTURE, 'utf8'), SEED_ID)
+    await seedSession(scaffold, fixture, SEED_ID)
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
+    await page.clock.setFixedTime(parseSessionHeader(fixture).createdAt + 86_400_000)
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.locator('[role="treeitem"]').first().click()
